@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>render</title>
+<style>html,body{margin:0;background:#ffffff}canvas{display:block}</style>
+<script type="importmap">{ "imports": { "three": "/static/vendor/three.module.js", "three/addons/": "/static/vendor/" } }</script>
+</head><body><canvas id="c" width="512" height="512"></canvas>
+<script type="module">
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/BufferGeometryUtils.js';
+// Minimal deterministic renderer used for automatic evaluation (CLIP scores): window.renderBricks([[h,w,x,y,z(,colour)],...])
+const W = 20, BH = 1.2;
+const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true, preserveDrawingBuffer: true });
+const scene = new THREE.Scene(); scene.background = new THREE.Color('#ffffff');
+const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 500);
+scene.add(new THREE.HemisphereLight('#ffffff', '#8a8a8a', 1.8));
+const sun = new THREE.DirectionalLight('#ffffff', 2.0); sun.position.set(18, 34, 12); scene.add(sun);
+const cache = new Map();
+function geo(h, w) {
+  const k = h + 'x' + w; if (cache.has(k)) return cache.get(k);
+  const parts = [new RoundedBoxGeometry(h - 0.04, BH - 0.04, w - 0.04, 2, 0.05).toNonIndexed()];
+  for (let i = 0; i < h; i++) for (let j = 0; j < w; j++) {
+    const s = new THREE.CylinderGeometry(0.3, 0.3, 0.17, 16).toNonIndexed();
+    s.translate(i + 0.5 - h / 2, BH / 2 + 0.085, j + 0.5 - w / 2); parts.push(s);
+  }
+  const g = mergeGeometries(parts); cache.set(k, g); return g;
+}
+const mats = new Map();
+function mat(c) {  // optional per-brick colour (CSS colour string); default: the classic yellow
+  c = c || '#d0a020'; if (!mats.has(c)) mats.set(c, new THREE.MeshStandardMaterial({ color: c, roughness: 0.45 }));
+  return mats.get(c);
+}
+let group = null;
+window.renderBricks = (bricks, azimuth = 0.8, elevation = 0.55) => {
+  if (group) scene.remove(group);
+  group = new THREE.Group(); group.scale.z = -1;  // brick y points away from the viewer (else: mirrored)
+  for (const [h, w, x, y, z, c] of bricks) {
+    const m = new THREE.Mesh(geo(h, w), mat(c));
+    m.position.set(x + h / 2 - W / 2, z * BH + BH / 2, y + w / 2 - W / 2); group.add(m);
+  }
+  scene.add(group);
+  const box = new THREE.Box3().setFromObject(group);
+  const c = box.getCenter(new THREE.Vector3()), r = box.getSize(new THREE.Vector3()).length() / 2 + 0.5;
+  const d = r / Math.sin(THREE.MathUtils.degToRad(17.5)) * 1.05;
+  camera.position.set(c.x + d * Math.cos(elevation) * Math.cos(azimuth), c.y + d * Math.sin(elevation),
+                      c.z + d * Math.cos(elevation) * Math.sin(azimuth));
+  camera.lookAt(c);
+  renderer.render(scene, camera);
+  return true;
+};
+window.ready = true;
+</script></body></html>

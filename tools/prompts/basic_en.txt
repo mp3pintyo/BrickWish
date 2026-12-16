@@ -1,0 +1,18 @@
+tree
+dog
+cat
+car
+horse
+house
+A tall pine tree.
+A small dog sitting.
+A cat with a long tail.
+A red sports car.
+A palm tree on the beach.
+A castle with towers.
+A brown dog.
+A brown table with yellow legs.
+A green tree with a brown trunk.
+A white house with a red roof.
+A yellow car.
+A black cat.

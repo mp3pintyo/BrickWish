@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[oc]
+build/
+dist/
+*.egg-info
+.pytest_cache/
+.venv*
+
+# Editors, system
+.idea
+.DS_Store
+
+# Generated data, evaluation results, model weights
+/data/
+/results/
+/outputs/
+/models/
+
+# Local development backlog
+/backlog/

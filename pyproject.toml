@@ -1,0 +1,64 @@
+[project]
+name = "brickwish"
+version = "1.0.0"
+description = "Type a wish in any language, get a stable, coloured brick model with a building guide. Runs on your own GPU."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE", "licenses/*"]
+authors = [{ name = "Mp3Pintyo" }]
+keywords = ["text-to-3d", "image-to-3d", "bricks", "ldraw", "generative-ai"]
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    "numpy<2",
+    "networkx",
+    "peft>=0.17",
+    "scipy>=1.11", # HiGHS LP solver of the physics check
+    "torch",
+    "torchvision",
+    "transformers>=5.3", # Qwen3.5
+    "accelerate>=1.10",
+    "bitsandbytes>=0.46", # the 4-bit language model
+    "diffusers>=0.38", # FLUX.2 VAE
+    "timm>=1.0.20", # DINOv3
+    "pillow>=11",
+    "trimesh>=4.5",
+    "hf-xet>=1.1.0",
+    "sentencepiece>=0.2.3",
+    "sacremoses>=0.2.0",
+    "fastapi>=0.168.0",
+    "uvicorn>=0.56.0",
+]
+
+[project.optional-dependencies]
+training = ["datasets"] # tools/train_compact.py
+gurobi = ["gurobipy"] # optional second physics solver (needs a licence)
+
+[project.urls]
+Repository = "https://github.com/mp3pintyo/BrickWish"
+
+[project.scripts]
+brickwish = "brickwish.webui.server:main"
+brickwish-build = "brickwish.text3d.pipeline:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[dependency-groups]
+dev = ["pytest", "datasets"]
+
+[tool.uv.sources]
+torch = [
+    { index = "pytorch-cu130", marker = "sys_platform == 'win32' or sys_platform == 'linux'" },
+]
+torchvision = [
+    { index = "pytorch-cu130", marker = "sys_platform == 'win32' or sys_platform == 'linux'" },
+]
+
+[[tool.uv.index]]
+name = "pytorch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

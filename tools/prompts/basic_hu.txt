@@ -1,0 +1,18 @@
+fa
+kutya
+macska
+autó
+ló
+ház
+Egy magas fenyőfa.
+Egy kis ülő kutya.
+Egy macska hosszú farokkal.
+Egy piros sportautó.
+Egy pálmafa a tengerparton.
+Egy kastély tornyokkal.
+Barna kutya.
+Barna asztal sárga lábakkal.
+Zöld fa barna törzzsel.
+Fehér ház piros tetővel.
+Sárga autó.
+Fekete macska.

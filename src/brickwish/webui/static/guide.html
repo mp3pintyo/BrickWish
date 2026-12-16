@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Építési útmutató – BrickWish</title>
+  <script type="importmap">
+    { "imports": { "three": "/static/vendor/three.module.js", "three/addons/": "/static/vendor/" } }
+  </script>
+  <style>
+    @font-face { font-family: "Chivo"; src: url("/static/vendor/chivo-latin.woff2") format("woff2");
+      font-weight: 400 800; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+2000-206F; }
+    @font-face { font-family: "Chivo"; src: url("/static/vendor/chivo-latin-ext.woff2") format("woff2");
+      font-weight: 400 800; unicode-range: U+0100-024F, U+1E00-1EFF; }
+    :root { --plate: #d9e2ea; --panel: #c7d3de; --ink: #1b2a3a; --ink-soft: #4a5b6d; --stud: #f2b705; --bad: #c8372d;
+      font-family: "Chivo", system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--ink); }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; background: var(--plate); }
+    :focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+
+    .toolbar { position: sticky; top: 0; z-index: 2; display: flex; gap: 12px; align-items: center;
+      padding: 10px 20px; background: var(--ink); color: var(--plate); }
+    .toolbar p { margin: 0 auto 0 0; font-size: 0.95rem; }
+    .toolbar button { font: inherit; font-weight: 700; padding: 8px 16px; border: 0; border-radius: 3px;
+      background: var(--stud); color: var(--ink); cursor: pointer; }
+    .toolbar label { display: flex; gap: 6px; align-items: center; font-size: 0.9rem; }
+    .toolbar select { font: inherit; }
+
+    /* one A4 sheet per .page */
+    .page { width: 210mm; min-height: 297mm; margin: 16px auto; padding: 14mm; background: #fff;
+      box-shadow: 0 1px 0 rgba(27, 42, 58, 0.25); display: flex; flex-direction: column; }
+    @page { size: A4; margin: 0; }
+    @media print {
+      body { background: #fff; }
+      .toolbar { display: none; }
+      .page { margin: 0; box-shadow: none; break-after: page; min-height: 0; height: 297mm; overflow: hidden; }
+      .page:last-child { break-after: auto; }
+    }
+
+    .cover h1 { font-size: 30pt; line-height: 1.1; margin: 0 0 4mm; font-weight: 800; max-width: 34ch; }
+    .cover .meta { margin: 0 0 6mm; color: var(--ink-soft); font-size: 11pt; }
+    .cover .hero { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; }
+    .cover .hero img { max-width: 100%; max-height: 150mm; }
+    .bom h2 { font-size: 12pt; margin: 6mm 0 3mm; }
+    .parts { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 3mm 7mm; }
+    .parts li { display: flex; align-items: center; gap: 2mm; font-weight: 700; font-size: 11pt; }
+    .parts .qty::after { content: "×"; color: var(--ink-soft); margin-left: 1px; }
+    .parts .dim { font-weight: 400; color: var(--ink-soft); }
+
+    .grid { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(3, 1fr); gap: 6mm; flex: 1; }
+    .grid.big { grid-template-columns: 1fr; grid-template-rows: repeat(2, 1fr); }
+    .step { display: grid; grid-template-rows: auto 1fr auto; border: 0.4mm solid var(--panel); border-radius: 2mm;
+      padding: 3mm 4mm; min-height: 0; }
+    .step header { display: flex; align-items: flex-start; gap: 4mm; }
+    .step .n { font-size: 26pt; font-weight: 800; line-height: 0.9; }
+    .callout { margin-left: auto; background: var(--plate); border-radius: 1.5mm; padding: 1.5mm 2.5mm; }
+    .callout .parts { gap: 1.5mm 4mm; }
+    .callout .parts li { font-size: 9.5pt; }
+    .step .img { display: flex; align-items: center; justify-content: center; min-height: 0; }
+    .step img { max-width: 100%; max-height: 100%; object-fit: contain; }
+    .step .note { margin: 1mm 0 0; font-size: 9pt; color: var(--ink-soft); min-height: 1.2em; }
+    .step .note.warn { color: var(--bad); font-weight: 700; }
+    .foot { margin-top: 4mm; font-size: 8.5pt; color: var(--ink-soft); display: flex; justify-content: space-between; }
+    .empty { max-width: 60ch; margin: 20vh auto; font-size: 1.1rem; }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <p id="summary">Útmutató készítése…</p>
+    <label>Lépés oldalanként
+      <select id="per-page"><option value="6">6</option><option value="2">2 (nagy kép)</option></select></label>
+    <button type="button" id="print">Nyomtatás vagy mentés PDF-be</button>
+  </div>
+  <main id="doc"></main>
+  <p class="empty" id="empty" hidden>Nincs betöltött modell. Generálj egyet a BrickWish felületén, majd nyomd meg az
+    „Építési útmutató” gombot.</p>
+
+<script type="module">
+import * as THREE from 'three';
+import { brickGeometry, partIcon as shapeIcon, partLabel, shapeKind, BRICK_H as BH } from '/static/shapes.js';
+
+const W = 20;
+const data = JSON.parse(localStorage.getItem('brickwish-guide') || 'null');
+const shapeOf = i => (data && data.shapes && data.shapes[i]) || null;
+const doc = document.getElementById('doc');
+
+// ---------- renderer: one fixed camera for every step, like a printed manual ----------
+const canvas = document.createElement('canvas');
+canvas.width = 1200; canvas.height = 900;
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true, alpha: true });
+renderer.setClearColor(0xffffff, 0);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(30, canvas.width / canvas.height, 0.1, 500);
+scene.add(new THREE.HemisphereLight('#ffffff', '#8796a6', 1.7));
+const sun = new THREE.DirectionalLight('#ffffff', 2.1); sun.position.set(18, 34, 12); scene.add(sun);
+const fill = new THREE.DirectionalLight('#ffffff', 0.9); fill.position.set(-10, -30, -8); scene.add(fill);
+
+function brickGeo(i) {
+  const [h, w] = data.bricks[i];
+  const g = brickGeometry(h, w, shapeOf(i));
+  return [g.mesh, g.edges];
+}
+const NEW = new THREE.MeshStandardMaterial({ color: '#f2b705', roughness: 0.42 });
+const OLD = new THREE.MeshStandardMaterial({ color: '#d3dbe3', roughness: 0.6 });
+// colour models: new bricks in their own colour, earlier ones as a pale version of it
+const matCache = new Map();
+function brickMat(c, isNew) {
+  if (!c) return isNew ? NEW : OLD;
+  const k = c + isNew;
+  if (!matCache.has(k)) {
+    const col = new THREE.Color(c);
+    if (!isNew) col.lerp(new THREE.Color('#e4eaf0'), 0.7);
+    matCache.set(k, new THREE.MeshStandardMaterial({ color: col, roughness: isNew ? 0.42 : 0.6 }));
+  }
+  return matCache.get(k);
+}
+const EDGE_NEW = new THREE.LineBasicMaterial({ color: '#1b2a3a' });
+const EDGE_OLD = new THREE.LineBasicMaterial({ color: '#8c9cab' });
+
+// brick y points away from the viewer; three.js z towards the viewer
+function place(o, h, w, x, y, z) {
+  o.position.set(x + h / 2 - W / 2, z * BH + BH / 2, W / 2 - y - w / 2);
+  o.scale.z = -1;
+}
+
+// Frames the given bricks from a fixed direction; minR keeps the first, tiny steps from being blown up.
+function frame(bricks, minR = 0, el = 0.58, az = 0.78) {
+  const box = new THREE.Box3();
+  for (const [h, w, x, y, z] of bricks) {
+    box.expandByPoint(new THREE.Vector3(x - W / 2, z * BH, W / 2 - y));
+    box.expandByPoint(new THREE.Vector3(x + h - W / 2, (z + 1) * BH + 0.2, W / 2 - y - w));
+  }
+  const c = box.getCenter(new THREE.Vector3());
+  const r = Math.max(minR, box.getSize(new THREE.Vector3()).length() / 2);
+  const d = r / Math.sin(THREE.MathUtils.degToRad(15)) * 0.98;
+  camera.position.set(c.x + d * Math.cos(el) * Math.cos(az), c.y + d * Math.sin(el), c.z + d * Math.cos(el) * Math.sin(az));
+  camera.lookAt(c);
+}
+
+// ---------- view search: pick a view from which the new bricks of a step are actually visible ----------
+const probe = new THREE.WebGLRenderTarget(160, 120);
+const probePx = new Uint8Array(160 * 120 * 4);
+const RED = new THREE.MeshBasicMaterial({ color: '#ff0000' }), BLACK = new THREE.MeshBasicMaterial({ color: '#000000' });
+const probeScene = new THREE.Scene();
+probeScene.background = new THREE.Color('#ffffff');
+
+function newPixels(bricks, visible, highlight, onlyNew) {
+  probeScene.clear();
+  for (const i of visible) {
+    const isNew = highlight.has(i);
+    if (onlyNew && !isNew) continue;
+    const [h, w, x, y, z] = bricks[i];
+    const m = new THREE.Mesh(brickGeo(i)[0], isNew ? RED : BLACK);
+    place(m, h, w, x, y, z);
+    probeScene.add(m);
+  }
+  renderer.setRenderTarget(probe);
+  renderer.render(probeScene, camera);
+  renderer.readRenderTargetPixels(probe, 0, 0, 160, 120, probePx);
+  renderer.setRenderTarget(null);
+  let n = 0;
+  for (let k = 0; k < probePx.length; k += 4) if (probePx[k] > 200 && probePx[k + 1] < 60) n++;
+  return n;
+}
+
+const VIEWS = [[0.78, 0.58], [2.35, 0.58], [3.92, 0.58], [5.5, 0.58], [0.78, -0.45], [2.35, -0.45], [3.92, -0.45],
+               [5.5, -0.45]];
+// Returns [azimuth, elevation]: the default view unless it hides more than half of the new bricks.
+function chooseView(bricks, visible, highlight, minR) {
+  const shown = visible.map(i => bricks[i]);
+  let best = null;
+  for (const [az, el] of VIEWS) {
+    frame(shown, minR, el, az);
+    const alone = newPixels(bricks, visible, highlight, true);
+    const ratio = alone ? newPixels(bricks, visible, highlight, false) / alone : 1;
+    if (az === VIEWS[0][0] && el === VIEWS[0][1] && ratio >= 0.5) return [az, el];
+    if (!best || ratio > best[2] + 0.05) best = [az, el, ratio];
+  }
+  return best.slice(0, 2);
+}
+
+function render(bricks, visible, highlight) {
+  scene.children.filter(o => o.userData.brick).forEach(o => scene.remove(o));
+  visible.forEach(i => {
+    const [h, w, x, y, z, c] = bricks[i];
+    const [g, e] = brickGeo(i);
+    const isNew = highlight === null || highlight.has(i);
+    const m = new THREE.Mesh(g, brickMat(c, isNew));
+    const l = new THREE.LineSegments(e, isNew ? EDGE_NEW : EDGE_OLD);
+    for (const o of [m, l]) {
+      place(o, h, w, x, y, z);
+      o.userData.brick = true;
+      scene.add(o);
+    }
+  });
+  renderer.render(scene, camera);
+  return canvas.toDataURL('image/png');
+}
+
+// ---------- parts ----------
+function partsList(bricks, indices) {
+  const counts = new Map();
+  for (const i of indices) {
+    const [h, w, , , , c] = bricks[i];
+    const k = `${Math.min(h, w)}x${Math.max(h, w)}|${shapeKind(shapeOf(i))}|${c || ''}`;
+    counts.set(k, (counts.get(k) || 0) + 1);
+  }
+  return '<ul class="parts">' + [...counts].sort((a, b) => b[1] - a[1]).map(([k, n]) => {
+    const [dims, kind, c] = k.split('|');
+    const [a, b] = dims.split('x').map(Number);
+    return `<li>${shapeIcon(a, b, c || undefined, kind, `${Math.min(a, b) * 3.2 + 1.5}mm`)}<span class="qty">${n}</span>`
+      + `<span class="dim">${partLabel(a, b, kind)}</span></li>`;
+  }).join('') + '</ul>';
+}
+function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+
+// ---------- document ----------
+function build(perPage) {
+  const { prompt, bricks, steps } = data;
+  doc.innerHTML = '';
+  const all = bricks.map((b, i) => i);
+  const nPages = 1 + Math.ceil(steps.length / perPage);
+  const foot = p => `<div class="foot"><span>BrickWish építési útmutató</span><span>${p} / ${nPages}</span></div>`;
+
+  const cover = document.createElement('section');
+  cover.className = 'page cover';
+  cover.innerHTML = `<h1>${esc(prompt)}</h1>
+    <p class="meta">${bricks.length} elem, ${steps.length} lépés${data.stable ? ', fizikailag stabil' : ''}</p>
+    <div class="hero"><img alt="A kész modell" src="${(frame(bricks), render(bricks, all, null))}"></div>
+    <div class="bom"><h2>Ami kell hozzá</h2>${partsList(bricks, all)}</div>${foot(1)}`;
+  doc.appendChild(cover);
+
+  const placed = [];
+  for (let p = 0; p * perPage < steps.length; p++) {
+    const page = document.createElement('section');
+    page.className = 'page';
+    const grid = document.createElement('div');
+    grid.className = 'grid' + (perPage <= 2 ? ' big' : '');
+    for (let k = p * perPage; k < Math.min(steps.length, (p + 1) * perPage); k++) {
+      const st = steps[k];
+      placed.push(...st.bricks);
+      // new bricks hidden in the default view (e.g. clicked on from below) get a view where they can be seen
+      const highlight = new Set(st.bricks);
+      const [az, el] = chooseView(bricks, placed, highlight, 7);
+      frame(placed.map(i => bricks[i]), 7, el, az);
+      const below = el < 0;
+      const notes = [];
+      if (below) notes.push('Alulnézet.');
+      else if (az !== VIEWS[0][0]) notes.push('Más szögből nézve.');
+      if (st.from_below.length) notes.push(st.from_below.length === st.bricks.length
+        ? 'Alulról pattintsd fel a fenti elemre.' : `${st.from_below.length} elemet alulról pattints fel.`);
+      if (st.stable === false) notes.push('Tartsd meg, amíg a következő lépések el nem készülnek.');
+      const card = document.createElement('article');
+      card.className = 'step';
+      card.innerHTML = `<header><span class="n">${k + 1}</span><div class="callout">${partsList(bricks, st.bricks)}</div></header>
+        <div class="img"><img alt="${k + 1}. lépés" src="${render(bricks, placed, highlight)}"></div>
+        <p class="note${st.stable === false ? ' warn' : ''}">${notes.join(' ')}</p>`;
+      grid.appendChild(card);
+    }
+    page.appendChild(grid);
+    page.insertAdjacentHTML('beforeend', foot(p + 2));
+    doc.appendChild(page);
+  }
+  document.getElementById('summary').textContent =
+    `${steps.length} lépés, ${nPages} oldal. A PDF-hez a nyomtatási ablakban válaszd a „Mentés PDF-ként” lehetőséget.`;
+  document.title = `Építési útmutató – ${prompt}`;
+}
+
+if (!data) {
+  document.getElementById('empty').hidden = false;
+  document.querySelector('.toolbar').hidden = true;
+} else {
+  const sel = document.getElementById('per-page');
+  sel.addEventListener('change', () => build(+sel.value));
+  build(+sel.value);
+  window.guideReady = true;
+}
+document.getElementById('print').addEventListener('click', () => print());
+</script>
+</body>
+</html>

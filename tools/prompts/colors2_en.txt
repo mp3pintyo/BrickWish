@@ -1,0 +1,12 @@
+A red house with a white roof.
+A blue house with a black roof.
+A green house with a yellow roof.
+A white castle with a blue roof.
+A tower with a red roof.
+A pink tree with a brown trunk.
+A purple tree with a black trunk.
+A yellow tree with a brown trunk.
+A white table with black legs.
+A black table with red legs.
+A red chair with yellow legs.
+A car with a blue top and a white bottom.

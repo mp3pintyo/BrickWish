@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BrickWish fejlesztési napló</title>
+<meta name="claude:search" content="Interaktív bemutató oldal a BrickWishről, amely egy szöveges kérésből színes, megépíthető LEGO-modellt készít. Valós idejű WebGL2-jelenetben épülnek fel téglánként a színes modellek volumetrikus felhők alatt, tükröződő alaplapon, majd az oldal végigveszi a fejlesztés lépéseit, a mérési eredményeket, a tanítóadatot és a felhős futtatást. Projektbemutató, fejlesztési napló, 3D showcase.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700&family=Figtree:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+  --red:#c91a09;--red-deep:#a01507;--yellow:#f2cd37;--blue:#0055bf;
+  --bg:light-dark(#ffffff,#141414);--ink:light-dark(#1b1b1b,#f2f2f0);--soft:light-dark(#5a5a5a,#b9b9b4);
+  --line:light-dark(#e4e4e0,#2c2c2a);--panel:light-dark(#f4f4f1,#1d1d1c);--bar:light-dark(#d9d9d4,#3a3a37)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Figtree,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Unbounded,Figtree,sans-serif;line-height:1.05;margin:0;font-weight:700}
+h1{font-size:clamp(34px,4.4vw,56px)}
+h2{font-size:clamp(28px,3.4vw,44px)}
+h3{font-size:19px;line-height:1.25;font-weight:500}
+p{margin:0}
+a{color:inherit}
+.band{padding-block:clamp(40px,6vw,96px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+nav{position:absolute;inset:0 0 auto 0;z-index:3;display:flex;gap:22px;align-items:center;padding:18px max(5vw,16px);color:#fff;font-weight:600;font-size:15px;flex-wrap:wrap}
+nav b{font-family:Unbounded,sans-serif;font-weight:700;font-size:16px;margin-right:auto}
+nav a{text-decoration:none;opacity:.9}nav a:hover{opacity:1;text-decoration:underline}
+.hero{position:relative;display:grid;grid-template-columns:minmax(0,44fr) minmax(0,56fr);min-height:min(92vh,860px);background:var(--red);color:#fff}
+.hero .txt{padding:110px max(4vw,16px) 44px max(5vw,16px);display:flex;flex-direction:column;gap:22px;justify-content:center}
+.hero .lead{font-size:clamp(17px,1.4vw,20px);max-width:34em;color:#fff3ee}
+.stage{position:relative;background:linear-gradient(#2b3d63,#c9a184);min-height:420px}
+#scene{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:pan-y;cursor:grab}
+#scene:active{cursor:grabbing}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips button{font:600 15px Figtree,sans-serif;min-height:44px;padding:0 16px;border-radius:22px;border:2px solid #ffffff66;background:transparent;color:#fff;cursor:pointer}
+.chips button:hover{border-color:#fff}
+.chips button[aria-pressed=true]{background:var(--yellow);border-color:var(--yellow);color:#1b1b1b}
+.chips button:focus-visible,.ctl button:focus-visible{outline:3px solid var(--yellow);outline-offset:2px}
+.meta{font-size:15px;color:#ffe3dc;display:flex;flex-direction:column;gap:6px}
+.meta .sw{display:flex;gap:4px;flex-wrap:wrap}
+.meta .sw i{width:18px;height:18px;border-radius:4px;display:inline-block;box-shadow:inset 0 -3px 0 #0003}
+.credit{position:absolute;right:12px;bottom:10px;z-index:2;font-size:13px;color:#fff;background:#0007;padding:5px 10px;border-radius:8px;max-width:calc(100% - 24px)}
+.ctl{position:absolute;left:12px;bottom:10px;z-index:2;display:flex;gap:8px}
+.ctl button{font:600 14px Figtree,sans-serif;min-height:44px;padding:0 14px;border-radius:10px;border:0;background:#000a;color:#fff;cursor:pointer}
+.nogl{position:absolute;inset:0;display:none;place-items:center;padding:24px;text-align:center;color:#fff;background:#56657a}
+.sec-head{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px 56px;align-items:end;margin-bottom:44px}
+.sec-head p{color:var(--soft);max-width:36em}
+.sec-head.next{margin-top:88px}
+/* timeline */
+.steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:0}
+.steps li{position:relative;padding:28px 24px 30px 0;border-top:3px solid var(--ink)}
+.steps li::before{content:"";position:absolute;top:-11px;left:0;width:19px;height:19px;border-radius:50%;background:var(--bg);border:3px solid var(--ink)}
+.steps li.hot::before{background:var(--red);border-color:var(--red)}
+.steps .k{font-family:Unbounded,sans-serif;font-size:24px;font-weight:700;display:block;margin:14px 0 4px;color:var(--red)}
+.steps p{color:var(--soft);font-size:16px}
+/* results */
+.res{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:36px 48px}
+.metric h3{margin-bottom:6px}.metric .note{color:var(--soft);font-size:15px;margin-bottom:16px}
+.row{display:grid;grid-template-columns:8.5em minmax(0,1fr);gap:4px 12px;align-items:center;margin-bottom:12px;font-size:15px}
+.row .lab{color:var(--soft);line-height:1.25}
+.pair{display:flex;flex-direction:column;gap:4px}
+.bar{min-width:4.6em;height:22px;border-radius:4px;background:var(--bar);display:flex;align-items:center;justify-content:flex-end;padding:0 8px;font-size:13px;font-weight:700;color:var(--ink);white-space:nowrap}
+.bar.new{background:var(--red);color:#fff}
+.strip-wrap{overflow-x:auto}
+.strip-in{min-width:720px}
+.strip{background:#fff;border-radius:14px;padding:10px;margin:8px 0 6px}
+.strip img{display:block;width:100%;height:auto}
+.strip-cap.nine{grid-template-columns:repeat(9,minmax(0,1fr))}
+.strip-cap.six{grid-template-columns:repeat(6,minmax(0,1fr))}
+.strip-in.wide{min-width:980px}
+.stages{margin-bottom:0}.stages b{font-size:clamp(24px,2.4vw,32px)}
+.fixes{margin-top:0}
+.strip-note{font-size:14px;color:var(--soft);margin:0 0 36px}
+.strip-cap{font-size:14px;color:var(--soft);display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:0 0 4px}
+.key{display:flex;gap:18px;flex-wrap:wrap;font-size:14px;color:var(--soft);margin-top:28px}
+.key i{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;margin-right:6px}
+/* data */
+.databand{background:var(--panel)}
+.flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:24px;margin-bottom:48px}
+.flow div{border-left:4px solid var(--ink);padding-left:16px}
+.flow b{display:block;font-family:Unbounded,sans-serif;font-size:clamp(30px,3.2vw,44px);line-height:1.1}
+.flow span{color:var(--soft);font-size:15px}
+.flow .on{border-color:var(--red)}.flow .on b{color:var(--red)}
+.mix{display:flex;height:56px;border-radius:8px;overflow:hidden;margin-bottom:18px}
+.mix i{display:block;height:100%}
+.legend{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px 18px;font-size:15px}
+.legend span{display:flex;gap:10px;align-items:center}
+.legend i{width:26px;height:20px;border-radius:4px;flex:none;box-shadow:inset 0 -4px 0 #0003,0 0 0 1px #0002}
+.legend em{font-style:normal;color:var(--soft);margin-left:auto}
+.cats{margin-top:40px;color:var(--soft);font-size:16px;max-width:60em}
+/* cloud */
+.cloud{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:24px}
+.node{background:var(--panel);border-radius:14px;padding:26px 24px;display:flex;flex-direction:column;gap:10px}
+.node .who{font-size:14px;color:var(--soft)}
+.node b{font-family:Unbounded,sans-serif;font-size:28px;line-height:1.1}
+.node ul{margin:6px 0 0;padding-left:18px;color:var(--soft);font-size:15px}
+.lessons{margin-top:44px;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:20px 40px}
+.lessons p{font-size:16px;color:var(--soft)}.lessons strong{color:var(--ink)}
+footer{background:#1b1b1b;color:#d8d8d4;font-size:15px}
+footer h2{color:#fff;font-size:clamp(24px,2.6vw,34px);margin-bottom:18px}
+footer .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:28px 48px}
+footer ul{margin:0;padding-left:18px}footer li{margin-bottom:6px}
+footer a{color:#fff}
+@media(max-width:600px){nav a{display:none}}
+@media(max-width:860px){.credit{top:10px;bottom:auto}}
+@media(max-width:860px){
+  .hero{grid-template-columns:minmax(0,1fr);min-height:0}
+  .hero .txt{padding-top:84px;order:1}
+  .stage{order:2;height:min(78vw,520px)}
+  .sec-head{grid-template-columns:minmax(0,1fr)}
+}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<nav aria-label="Oldal részei"><b>BrickWish</b><a href="#kepbol">Képből kocka</a><a href="#lepesek">Fejlesztés</a><a href="#eredmenyek">Eredmények</a><a href="#adat">Adat és színek</a><a href="#v2">Színes modell</a><a href="#szoveghuseg">Szöveghűség</a><a href="#felho">Felhő</a></nav>
+
+<header class="hero">
+  <div class="txt">
+    <h1>Szövegből stabil, színes LEGO-modell</h1>
+    <p class="lead">A BrickWish a Carnegie Mellon BrickGPT kutatásából indult, ma önálló, <a href="https://github.com/mp3pintyo/BrickWish">nyílt forráskódú projekt</a>. Windowson natívan fut, bármilyen nyelven kérhetsz tőle, és minden modellje fizikailag stabil. A kért tárgyat előbb lerajzolja, a rajzból térbeli modellt készít, és azt rakja ki kockákból. A lenti modelleket mind ő építette, egy-egy rövid kérésből.</p>
+    <div class="chips" id="chips" role="group" aria-label="Bemutatott modell"></div>
+    <div class="meta" id="meta" aria-live="polite"></div>
+  </div>
+  <div class="stage">
+    <canvas id="scene" aria-label="Valós idejű 3D-jelenet: a kiválasztott modell téglánként épül fel"></canvas>
+    <div class="nogl" id="nogl"><p>Ez a böngésző nem támogatja a WebGL2-t, ezért a 3D-jelenet nem jeleníthető meg. Az oldal többi része változatlanul olvasható.</p></div>
+    <div class="ctl"><button type="button" id="rebuild">Újraépítés</button><button type="button" id="spin" aria-pressed="true">Forgatás</button><button type="button" id="light">Fény: aranyóra</button></div>
+    <div class="credit" id="credit"></div>
+  </div>
+</header>
+
+<main>
+<section class="band" id="kepbol">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2>Előbb lerajzolja, aztán kirakja</h2>
+      <p>A nyelvi modellünk kockánként találta ki az alakot, és sokszor eltévedt: a „small red cat” kérésre zsiráfot vagy gombócot épített, 8 „brown color house” mintából 1–2 emlékeztetett házra. Macskát rajzolni viszont a képmodellek tudnak. Ezért az alak most egy képből jön, és a kockák csak követik.</p>
+    </div>
+    <div class="strip-wrap" tabindex="0" aria-label="Képsor, kis képernyőn vízszintesen görgethető"><div class="strip-in wide">
+    <p class="strip-cap six"><span>small red cat</span><span>brown color house</span><span>cat</span><span>dog</span><span>car</span><span>macska</span></p>
+    <figure class="strip"><img src="img/pipeline1.webp" width="1500" height="750" alt="Hat kérés három sorban. Felül a v3 nyelvi modell építményei: magas, alaktalan tömbök. Középen a megrajzolt képek. Alul a képekből készült kockás modellek: felismerhető macskák, ház, kutya és autó." loading="lazy"></figure>
+    <p class="strip-cap six"><span>fehér ház piros tetővel</span><span>green tree, brown trunk</span><span>barna asztal sárga lábakkal</span><span>horse</span><span>airplane</span><span>yellow duck</span></p>
+    <figure class="strip"><img src="img/pipeline2.webp" width="1500" height="750" alt="További hat kérés ugyanebben a három sorban: fehér ház piros tetővel, fa, asztal, ló, repülőgép és kacsa." loading="lazy"></figure>
+    </div></div>
+    <p class="strip-note">Felső sor: a korábbi v3 nyelvi modell. Középső sor: a kép, amelyet az új folyamat rajzol. Alsó sor: a belőle készült, stabil kockás modell. Minden kérésből az első eredmény látszik, nem válogatott minták. A záró próbán mind a 24 kérésből elsőre stabil modell lett, medián 77 másodperc alatt.</p>
+    <div class="flow stages" id="stages"></div>
+    <p class="cats">Minden a projekten belül fut, egyetlen RTX 3090-en, legfeljebb 9,6 GB GPU-memóriával. Nem kell hozzá ComfyUI. A MOSS-Image és a TRELLIS.2 futtatását sima PyTorchban írtuk meg újra, így előre fordított külső program sem kell.</p>
+    <div class="sec-head next">
+      <h2>Ami elsőre elromlott</h2>
+      <p>A folyamat minden lépése működött, az eredmény mégis gombóc, zsiráf vagy fél ház volt. Ezek voltak az okok, és ez javította ki őket.</p>
+    </div>
+    <div class="lessons fixes" id="fixes"></div>
+    <div class="sec-head next">
+      <h2>LEGO-képből jobb LEGO lesz</h2>
+      <p>Egy kérdésből lett mérés: mi történik, ha a képmodell eleve olyan képet rajzol, mintha a tárgy LEGO-ból lenne? Kilenc kérés, ugyanaz a leírás és véletlenmag, csak a stílus más. A LEGO-stílus hatnál jobb kockás modellt adott, kettőnél gyengébbet, egynél nem volt különbség.</p>
+    </div>
+    <div class="strip-wrap" tabindex="0" aria-label="Képsor, kis képernyőn vízszintesen görgethető"><div class="strip-in wide">
+    <p class="strip-cap nine"><span>ház</span><span>macska</span><span>kutya</span><span>autó</span><span>ló</span><span>kacsa</span><span>hóember</span><span>elefánt</span><span>vitorlás</span></p>
+    <figure class="strip"><img src="img/style.webp" width="1800" height="800" alt="Kilenc tárgy négy sorban. Felül sima, szögletes figurák képei és a belőlük készült kockás modellek: a kacsa alá fehér lemez került, a vitorlás szétesett. Alul LEGO-stílusú képek és kockás modelljeik: a hóembernek szeme és répaorra van, a hajónak vitorlája, a ló nyaka látszik." loading="lazy"></figure>
+    </div></div>
+    <p class="strip-note">Első két sor: sima figura képe és a belőle készült modell. Harmadik és negyedik sor: LEGO-stílusú kép és modellje.</p>
+    <p class="cats">A LEGO-stílusú képen vastagabb a láb, külön áll a fej, és nagyobb a szem, ezért 20 bütyök méretben több marad meg belőle. Az autónál az átlátszó ablak, a háznál az alátett lemez rontott rajta, ezért a leírás most átlátszatlan elemeket kér, talapzat nélkül. A képek a többi javítás előtt készültek, ezért narancssárga még a ló.</p>
+  </div>
+</section>
+
+<section class="band" id="lepesek">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2>Tizenhat lépés az eredeti kutatási kódtól</h2>
+      <p>Az eredeti BrickGPT Linuxra, fizetős Gurobi-optimalizálóra és angol szövegre készült, egy modell akár egy percig is épült. Az alábbi lépések egymásra épülnek, ebben a sorrendben készültek.</p>
+    </div>
+    <ol class="steps" id="steps"></ol>
+  </div>
+</section>
+
+<section class="band" id="eredmenyek" style="padding-top:0">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2>A saját nyelvi modell tízszer gyorsabb az eredetinél</h2>
+      <p>Mérés egy RTX 3090-en, mindkét modell a gyors dekódolóval. Minden legenerált szerkezet érvényes és stabil lett; a különbség az, hányszor kell újrakezdeni és mennyi idő alatt.</p>
+    </div>
+    <div class="res" id="res"></div>
+    <div class="key"><span><i style="background:var(--bar)"></i>eredeti BrickGPT (Llama-3.2-1B)</span><span><i style="background:var(--red)"></i>saját kompakt modell (Qwen3-0.6B)</span></div>
+  </div>
+</section>
+
+<section class="band databand" id="adat">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2>Tizenháromezer új téglamodell, tizenkilenc színben</h2>
+      <p>Az eredeti tanítóadat 21 bútor- és járműkategóriából állt, színek nélkül, ezért a „fa” vagy „kutya” prompt bútorszerű tömböt adott. A hiányt nyílt licencű 3D-modellek pótolják: voxelizálás, színillesztés a LEGO-palettához, téglákra bontás, fizikai ellenőrzés.</p>
+    </div>
+    <div class="flow" id="flow"></div>
+    <h3 style="margin-bottom:14px">A téglák színe a teljes új adatban</h3>
+    <div class="mix" id="mix" role="img" aria-label="A színek aránya a 3,45 millió téglában"></div>
+    <div class="legend" id="legend"></div>
+    <p class="cats">266 kategória: kutya, macska, ló, kacsa, karácsonyfa, fenyő, pálma, kaktusz, ház, kastély, világítótorony, templom, rakéta, robot, dinoszaurusz, autó, asztal, szék és még sok más. A feliratok angolul és magyarul készültek, a szín a feliratba is bekerül: „Barna asztal sárga lábakkal.”</p>
+  </div>
+</section>
+
+<section class="band" id="v2">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2>A színes modell már kutyát és fát is ismer</h2>
+      <p>A v2 a v1-ről tanult tovább az új, színes adaton: 2487 lépés egy RunPod RTX 4090-en, 1 óra 54 perc. Mérés a helyi RTX 3090-en, 18 hétköznapi tárgyat kérő prompttal, például „barna kutya”, „zöld fa barna törzzsel”.</p>
+    </div>
+    <div class="res" id="res2"></div>
+    <div class="key"><span><i style="background:var(--bar)"></i>v1 (színek nélkül)</span><span><i style="background:var(--red)"></i>v2 (színes)</span></div>
+    <p class="cats">A fő szín megbízható, a második szín többnyire elmarad: a „barna asztal sárga lábakkal” egészen barna lesz. Az állatok formája még bizonytalan, és a v2 néha túl nagy, tömör modellt épít. Erre készült a v3, lásd lent. A kész modellen egy utólagos lépés ferde elemeket és hengereket tesz oda, ahol beférnek. A stabilitás ettől nem változik, mert csak olyan bütyök tűnik el, amelyhez semmi sem kapcsolódik.</p>
+    <div class="sec-head next">
+      <h2>A v3 a második színt is megtartja</h2>
+      <p>A v3 két epochot tanult a v2-ről, 5694 lépés, 4 óra 23 perc a RunPod RTX 4090-en. Új feliratok írják le a tető, a törzs és a láb színét, és a kétszínű tárgyak más színpárokkal is szerepelnek. Mérés 12 kétszínű prompttal, például „piros ház fehér tetővel”.</p>
+    </div>
+    <div class="res" id="res3"></div>
+    <div class="key"><span><i style="background:var(--bar)"></i>v2</span><span><i style="background:var(--red)"></i>v3</span></div>
+    <p class="cats">A fenti számok a végleges beállítással készültek, amely a lenti két javítást is tartalmazza. Magyarul a rész-szín még csak az esetek 40%-ában kerül a helyére, ez a következő tanítás feladata.</p>
+  </div>
+</section>
+
+<section class="band" id="szoveghuseg">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2>A „macska” tornyot épített, ma már négy lába van</h2>
+      <p>A v3-at kipróbálva kiderült: egyszavas promptra (cat, dog, car) gyakran magas tömböt vagy tornyot épít. Lemértük: a tanítóadatban a macska magassága a hosszának 0,83-szorosa, a modell kimenetén 2,0-szorosa volt. A modell azt az általános magas alakot építette, amelyet bármilyen promptra is építene.</p>
+    </div>
+    <div class="strip-wrap" tabindex="0" aria-label="Képsor, kis képernyőn vízszintesen görgethető"><div class="strip-in">
+    <p class="strip-cap"><span>macska</span><span>kutya</span><span>autó</span><span>ló</span></p>
+    <figure class="strip"><img src="img/guidance.webp" width="1760" height="440" alt="Nyolc LEGO-modell két sorban. Felül guidance nélkül: a macskák és a kutyák magas oszlopok, a ló két vékony rúd. Alul ugyanazokkal a véletlenmagokkal, szöveghűséggel: a macskák, a kutyák és a ló négylábúak, az autók kerekes, alacsony járművek." loading="lazy"></figure>
+    </div></div>
+    <p class="strip-note">Felső sor: guidance nélkül. Alsó sor: szöveghűség 1,5. Mindkét sorban ugyanazok a véletlenmagok, nem válogatott minták.</p>
+    <div class="res" id="res4"></div>
+    <div class="key"><span><i style="background:var(--bar)"></i>guidance nélkül</span><span><i style="background:var(--red)"></i>szöveghűség 1,5</span></div>
+    <p class="cats">A javítás a <i>classifier-free guidance</i>: a modell minden kockánál kétszer fut, a felirattal és üres felirattal, és a választást a kettő különbségének irányába toljuk. Így az az alak nyer, amely a feliratra jellemző, nem az, amelyet a modell bármire építene. Ára, hogy a karcsúbb, lábas modellek elsőre ritkábban stabilak, és lassabban készülnek. Ezért az erősség minden fizikai visszagörgetés után feleződik: az alakot az első menet adja meg, a javításnál már a stabilitás a fontosabb. Az automatikus mód pedig csak a rövid, 1–3 szavas leírásoknál kapcsolja be: egy hosszabb leírás maga is megadja az alakot, ott a guidance alig javított. A webes felületen egy csúszkával felülbírálható.</p>
+    <div class="sec-head next">
+      <h2>A végleges v3 a v2‑höz mérve</h2>
+      <p>Az automatikus szöveghűség mellé a v3 egy lezárást is kapott. 600 kocka fölött egyre nagyobb eséllyel fejezi be az építést, mert néha nem állt le, és tömör tömböt épített a 2000 kockás korlátig. Egy világítótorony így 249 s helyett 60 s alatt készült el. A mérésben a legnagyobb modell 869 kockás lett.</p>
+    </div>
+    <div class="res" id="res5"></div>
+    <div class="key"><span><i style="background:var(--bar)"></i>v2</span><span><i style="background:var(--red)"></i>v3 végleges</span></div>
+    <p class="cats">A v3 öt készletből négyen jobban hasonlít a kért tárgyra, és az új promptokon gyorsabb is. Az alapfogalmaknál viszont ritkábban stabil elsőre (angolul 39%, a v2-nél 78%), mert a karcsúbb, lábas alakokat a fizikai ellenőrzés gyakrabban építteti újra. Végül minden modell stabil.</p>
+  </div>
+</section>
+
+<section class="band" id="felho">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2>A nehéz munka a felhőben fut</h2>
+      <p>A helyi gép kétszer is lefagyott a hosszú processzorterhelés alatt, ezért az adatépítés Google Cloud Spot gépen, a tanítás RunPod GPU-n fut. A helyi RTX 3090 a kiértékelést és a webes felületet viszi.</p>
+    </div>
+    <div class="cloud" id="cloud"></div>
+    <div class="lessons" id="lessons"></div>
+  </div>
+</section>
+</main>
+
+<footer class="band">
+  <div class="wrap cols">
+    <div>
+      <h2>Források és köszönet</h2>
+      <ul>
+        <li>BrickGPT: Pun és mtsai, „Generating Physically Stable and Buildable Brick Structures from Text”, Carnegie Mellon University. <a href="https://github.com/AvaLovelace1/BrickGPT">github.com/AvaLovelace1/BrickGPT</a></li>
+        <li>Tanítóadat: StableText2Brick, Objaverse-LVIS (Allen AI), Cap3D-feliratok.</li>
+        <li>A volumetrikus felhőket a <a href="https://github.com/lovisdotio/cloud-lab">cloud-lab</a> valós idejű WebGL2-felhőmotorja rajzolja (lovisdotio), MIT-licenccel. A téglák fényét a felhőmotor fénybeállításai adják.</li><li>Shader-ötletek: glsl-studies és shader-skills (gokayfem, MIT).</li>
+      </ul>
+    </div>
+    <div>
+      <h2>A felhasznált modellek</h2>
+      <ul>
+        <li><a href="https://huggingface.co/Qwen/Qwen3.5-9B">Qwen3.5-9B</a>, Alibaba Qwen, Apache-2.0</li>
+        <li><a href="https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT">MOSS-Image-SFT</a>, OpenMOSS, Apache-2.0</li>
+        <li><a href="https://huggingface.co/microsoft/TRELLIS.2-4B">TRELLIS.2</a>, Microsoft, MIT</li>
+        <li><a href="https://huggingface.co/timm/vit_large_patch16_dinov3.lvd1689m">DINOv3</a>, Meta, DINOv3 License</li>
+        <li><a href="https://huggingface.co/Helsinki-NLP/opus-mt-hu-en">opus-mt-hu-en</a>, Helsinki-NLP, Apache-2.0</li>
+      </ul>
+    </div>
+  </div>
+</footer>
+
+<script id="data" type="application/json">/*DATA*/</script>
+<script type="module">
+import {start} from './engine3d.js';
+{
+const D = JSON.parse(document.getElementById('data').textContent);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+const PAL = D.palette;
+
+// ---------------------------------------------------------------- page content
+const steps = [
+  ['Gurobi helyett HiGHS', 'A stabilitásvizsgálat tisztán lineáris program lett, a nyílt forrású HiGHS oldja meg. Licenc nélkül fut.', '0 Ft', true],
+  ['Gyors dekódoló', 'Téglánkénti elutasító mintavétel KV-gyorsítótár-vágással és CUDA-gráfokkal.', '6× gyorsabb', false],
+  ['Kompakt téglanyelv', 'Egy tégla egyetlen token (<b2x4_3_5>). A Qwen3-0.6B-ből tanított saját modell.', '1,9 s átlag', true],
+  ['Magyar nyelv', 'Gépi fordítással bővített feliratok; a modell fordítás nélkül érti a magyar promptot.', '67% elsőre stabil', false],
+  ['Webes felület', 'Élő 3D-nézet, alkatrészlista, nyomtatható építési útmutató és LDraw-export.', '27 lépés, 6 oldal', false],
+  ['Alapfogalmak és színek', 'Objaverse 3D-modellekből épített tanítóadat, 19 LEGO-szín, színtoken minden tégla után.', '13 304 modell', true],
+  ['Felhős futtatás', 'Adatépítés GCP Spot gépen, tanítás RunPod RTX 4090-en, eredmény vissza a helyi gépre.', '96 vCPU + 4090', false],
+  ['Színes modell (v2)', 'Továbbtanítás az új adaton. A promptban kért színek többsége megjelenik a modellen.', '80% színhűség', true],
+  ['Ferde elemek és hengerek', 'A kész modellen 45°-os ferde elemek, fordított ferdék és 1×1-es hengerek, ahol beférnek. A stabilitás nem változik.', '6 új alkatrész', false],
+  ['Kétszínű leírások (v3)', 'Tető-, törzs- és lábszínes feliratok, átszínezett másolatok, két epoch. A „fehér ház piros tetővel” teteje piros lesz.', '96% színhűség', true],
+  ['Szöveghűség', 'Classifier-free guidance a dekódolóban: a „macska” már négylábú, nem torony. Rövid leírásnál minden lépés a felirattal és üres felirattal is lefut.', 'torony 11 → 6 / 24', true],
+  ['Elszaladás elleni lezárás', '600 kocka fölött a modell egyre inkább befejezi az építést, így nem tölt ki tömör tömböt a 2000 kockás korlátig.', 'max. 869 kocka', false],
+  ['Kép, 3D modell, kocka', 'A kérésből kép, a képből színes térbeli modell, abból stabil kockák. Ez lett az alapértelmezett mód.', '65–100 s', true],
+  ['Saját PyTorch-futtatás', 'A MOSS-Image és a TRELLIS.2 a projekt saját kódjával fut, ComfyUI és fordított bővítmények nélkül.', '9,6 GB csúcs', false],
+  ['Bármilyen nyelvű kérés', 'A Qwen3.5-9B 4 bites változata fordít és leír. A ritka magyar szavakban egy kis fordítómodell segít.', '34 jó / 35 szó', false],
+  ['Gyorsabb építési útmutató', 'A lépések azonnal látszanak, a fizikai ellenőrzés külön folyamatokban fut, és közben a felület is válaszol.', '30 → 16 s', false],
+  ['Önálló projekt: BrickWish', 'Új név, új GitHub-tárhely, tiszta előzmények. Kikerült a régi demó, a textúrázó, a Blender és minden almodul.', 'MIT-licenc', true],
+];
+const stages = [['13–26 s', 'fordítás és leírás: Qwen3.5-9B, 4 bit'], ['23–27 s', 'kép: MOSS-Image'], ['24–46 s', 'térbeli modell: TRELLIS.2'], ['4–7 s', 'stabil, színes kockák: saját kód']];
+const fixes = [
+  ['Minden túl magas lett', 'egy kocka 1,2 bütyök magas, a program viszont kockának vette. Minden modell 20%-kal megnyúlt.'],
+  ['Szürke lemez a tárgy alatt', 'a 3D modell a vetett árnyékot is megépítette. A tárgy most lebeg, talaj nélkül.'],
+  ['Szétesett a fehér ház', 'fehér háttéren a fehér fal eltűnt. A háttér most olyan színű, amilyen a tárgyon nincs.'],
+  ['Foltos színek', 'a 3D modell felszíne alatt egy rossz színű belső héj van, és az árnyék is külön szín lett. Csak a kívülről látható pont számít, a hasonló színek pedig egy csoportot alkotnak.'],
+  ['Eltűntek a szemek', 'egy szem egyetlen kocka, vagy annál is kisebb, ezért a színek szavazásán mindig veszített. A ritka, elütő folt most akkor is kap egy kockát, ha kisebbségben van.'],
+  ['Tükrözött és hátat fordító modellek', 'a nézet balkezes rendszerben rajzolt, a 3D modell pedig képenként más oldalával állt előre. A program most megkeresi, honnan nézi a kép a tárgyat.'],
+  ['Háttal álló hóember és gitár', 'a körvonaluk elölről és hátulról ugyanaz, a szem és a húr pedig csak pár képpont. Az elütő foltok helye most külön is számít, így mindkettő szembefordult.'],
+  ['Kék ember hóember helyett', 'a nyelvi modell egyszerre fordított és írt leírást. A fordítás most külön lépés, és az angol szó a kép mellett is látszik.'],
+  ['Hajó lábakkal, autó farokkal', 'a leírás szabályai átszivárogtak egymásba. A program most előbb besorolja a tárgyat, és csak a rá vonatkozó szabályt adja tovább.'],
+  ['Narancssárga ló', 'a palettában egyetlen, nagyon sötét barna volt. Két valódi LEGO-szín, a rozsdabarna és a világosbarna pótolta a hiányt.'],
+  ['Befagyott a felület', 'a fizikai megoldó számolás közben fogta a Python zárját, így egy nagy ház ellenőrzése percekre megállította a szervert. Most külön folyamatokban dolgozik.'],
+  ['Foglalt videokártya tétlenül', 'a nyelvi modell és a fizikai folyamatok két kérés között bent maradtak a memóriában. Tíz perc tétlenség után most maguktól kiürülnek, a képes mód hálói pedig már a saját lépésük végén.'],
+  ['Kód a háttérben', 'az egyik könyvtár magától töltött le és futtatott kódot a Hugging Face-ről. Ezt letiltottuk, és teszt őrzi.'],
+];
+document.getElementById('steps').innerHTML = steps.map(([t, p, k, hot]) =>
+  `<li class="${hot ? 'hot' : ''}"><h3>${esc(t)}</h3><span class="k">${esc(k)}</span><p>${esc(p)}</p></li>`).join('');
+
+const sets = ['30 teszt-felirat', '15 új angol prompt', '15 új magyar prompt'];
+const metrics = [
+  {t: 'Medián idő egy modellre', note: 'másodperc, kevesebb a jobb', unit: ' s', max: 10, v: [[9.3, 0.9], [9.7, 0.9], [9.3, 0.8]]},
+  {t: 'Elsőre stabil', note: 'a próbálkozások aránya, amelyek újrakezdés nélkül stabilak', unit: '%', max: 100, v: [[30, 77], [33, 73], [33, 67]]},
+  {t: 'CLIP-pontszám', note: 'mennyire hasonlít a kép a promptra', unit: '', max: 22, v: [[20.26, 21.27], [16.96, 18.39], [16.89, 18.87]], dec: 2},
+];
+const fmt = (x, d = 1) => x.toLocaleString('hu-HU', {minimumFractionDigits: d === 2 ? 2 : 0, maximumFractionDigits: d});
+const bars = (id, sets, metrics) => document.getElementById(id).innerHTML = metrics.map(m => `<div class="metric"><h3>${esc(m.t)}</h3><p class="note">${esc(m.note)}</p>${
+  m.v.map(([a, b], i) => `<div class="row"><span class="lab">${esc(sets[i])}</span><span class="pair">
+    <span class="bar" style="width:${Math.max(14, a / m.max * 100)}%">${fmt(a, m.dec)}${m.unit}</span>
+    <span class="bar new" style="width:${Math.max(14, b / m.max * 100)}%">${fmt(b, m.dec)}${m.unit}</span></span></div>`).join('')}</div>`).join('');
+bars('res', sets, metrics);
+bars('res2', ['18 alapfogalom angolul', '18 alapfogalom magyarul'], [
+  {t: 'Elsőre stabil', note: 'a próbálkozások aránya, amelyek újrakezdés nélkül stabilak', unit: '%', max: 100, v: [[61, 78], [50, 83]]},
+  {t: 'CLIP-pontszám', note: 'mennyire hasonlít a kép a promptra', unit: '', max: 22, v: [[15.67, 18.06], [15.00, 18.72]], dec: 2},
+  {t: 'Kért színek a modellen', note: 'a színt kérő promptoknál a kért színek aránya', unit: '%', max: 100, v: [[0, 80], [0, 70]]},
+]);
+
+bars('res3', ['12 kétszínű prompt angolul', '12 kétszínű prompt magyarul'], [
+  {t: 'Kért színek a modellen', note: 'a promptban kért színek közül hány jelenik meg', unit: '%', max: 100, v: [[65, 96], [70, 87]]},
+  {t: 'Rész-szín a helyén', note: 'a tető felül, a törzs vagy a láb alul a kért színű', unit: '%', max: 100, v: [[62, 77], [30, 40]]},
+  {t: 'Elsőre stabil', note: 'a próbálkozások aránya, amelyek újrakezdés nélkül stabilak', unit: '%', max: 100, v: [[42, 75], [83, 67]]},
+]);
+
+bars('res4', ['24 rövid prompt (cat, dog, car, horse, kutya, autó)'], [
+  {t: 'Torony', note: 'a minták közül hány magasabb a hosszánál 1,2-szer; kevesebb a jobb', unit: ' db', max: 24, v: [[11, 6]]},
+  {t: 'CLIP-pontszám', note: 'mennyire hasonlít a kép a promptra', unit: '', max: 22, v: [[16.22, 17.94]], dec: 2},
+  {t: 'Medián idő', note: 'másodperc egy modellre, kevesebb a jobb', unit: ' s', max: 12, v: [[3, 11]]},
+]);
+
+bars('res5', ['18 alapfogalom angolul', '18 alapfogalom magyarul', '15 új angol prompt', '15 új magyar prompt', '30 teszt-felirat'], [
+  {t: 'CLIP-pontszám', note: 'mennyire hasonlít a kép a promptra', unit: '', max: 22, v: [[18.06, 18.42], [18.72, 20.12], [18.08, 19.79], [17.63, 18.78], [21.71, 21.42]], dec: 2},
+  {t: 'Elsőre stabil', note: 'a próbálkozások aránya, amelyek újrakezdés nélkül stabilak', unit: '%', max: 100, v: [[78, 39], [83, 28], [67, 80], [40, 73], [73, 80]]},
+  {t: 'Medián idő', note: 'másodperc egy modellre, kevesebb a jobb', unit: ' s', max: 10, v: [[2.6, 8.1], [2.7, 8.7], [3.7, 1.9], [4.9, 3.2], [1.3, 1.5]]},
+]);
+
+const flow = [['16 523', 'letöltött, szabad licencű 3D-modell'], ['13 304', 'sikeresen téglákra bontva', true], ['12 867', 'a fizikai ellenőrzésen is stabil'], ['78 422', 'angol és magyar felirat']];
+document.getElementById('flow').innerHTML = flow.map(([b, s, on]) => `<div class="${on ? 'on' : ''}"><b>${b}</b><span>${esc(s)}</span></div>`).join('');
+
+const share = {black: 14.1, brown: 10.0, white: 9.9, dark_gray: 9.6, light_gray: 8.9, dark_tan: 8.7, tan: 6.5, none: 5.3, red: 4.4, orange: 3.9, yellow: 3.5, dark_red: 3.5, green: 2.7, pink: 2.3, dark_green: 1.6, lime: 1.3, medium_blue: 1.2, dark_blue: 0.9, purple: 0.9, blue: 0.8};
+const palBy = Object.fromEntries(PAL.map(p => [p.k, p]));
+const shareRows = Object.entries(share).map(([k, v]) => ({k, v, hex: palBy[k]?.hex ?? '#e0e0dc', hu: palBy[k]?.hu ?? 'szín nélkül'}));
+document.getElementById('mix').innerHTML = shareRows.map(r => `<i style="width:${r.v}%;background:${r.hex}" title="${esc(r.hu)} ${fmt(r.v)}%"></i>`).join('');
+document.getElementById('legend').innerHTML = shareRows.map(r => `<span><i style="background:${r.hex}"></i>${esc(r.hu)}<em>${fmt(r.v)}%</em></span>`).join('');
+
+const nodes = [
+  ['Google Cloud, Spot', 'n2-highcpu-96', ['96 vCPU, kb. 0,3 $/óra', 'legjobb ár/érték gép a Billing Catalog árai alapján', '7,5 objektum másodpercenként', 'a VM a munka végén törli magát']],
+  ['RunPod, secure', 'RTX 4090', ['0,89 $/óra, teljesítmény alapján választva', '11 300 token másodpercenként', '2487 tanítási lépés a v1 modellről', 'a 3090-nél 2,25× gyorsabb']],
+  ['Helyi gép', 'RTX 3090', ['kiértékelés és CLIP-pontszám', 'webes felület és építési útmutató', 'modell-előállítás 1 s körül', 'nincs hosszú processzorterhelés']],
+];
+document.getElementById('cloud').innerHTML = nodes.map(([w, b, l]) => `<div class="node"><span class="who">${esc(w)}</span><b>${esc(b)}</b><ul>${l.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>`).join('');
+const lessons = [
+  ['A Hugging Face korlátja', 'névtelenül 3000 kérés öt percenként. Fájlonként egyetlen letöltés és közös, másodpercenként nyolc kérésre szabott ütemező kell.'],
+  ['A Spot gép elfogyhat', 'a nagy méretek gyakran nem indulnak. Előbb minden régió legnagyobb gépe jön, csak utána a kisebbek.'],
+  ['A memória szab határt', 'a legnagyobb mesh-ek miatt workerenként 3 GB-tal kell számolni, különben a 96 GB-os gép is megakad.'],
+];
+const paragraphs = (id, list) => document.getElementById(id).innerHTML = list.map(([a, b]) => `<p><strong>${esc(a)}:</strong> ${esc(b)}</p>`).join('');
+paragraphs('lessons', lessons);
+paragraphs('fixes', fixes);
+document.getElementById('stages').innerHTML = stages.map(([b, t]) => `<div><b>${esc(b)}</b><span>${esc(t)}</span></div>`).join('');
+
+// ---------------------------------------------------------------- chips + meta
+let cur = 0;
+const chips = document.getElementById('chips');
+chips.innerHTML = D.models.map((m, i) => `<button type="button" id="m-${i}" aria-pressed="${i === 0}">${esc(m.hu)}</button>`).join('');
+function showMeta(i) {
+  const m = D.models[i];
+  const cnt = {};
+  for (const b of m.b) cnt[b[5]] = (cnt[b[5]] || 0) + 1;
+  const top = Object.entries(cnt).sort((a, b) => b[1] - a[1]);
+  document.getElementById('meta').innerHTML = `<span>${m.n} tégla, ${top.length} szín, fizikailag stabil</span><span class="sw">${
+    top.map(([k]) => `<i style="background:${PAL[k]?.hex ?? '#ddd'}" title="${esc(PAL[k]?.hu ?? '')}"></i>`).join('')}</span>`;
+  document.getElementById('credit').textContent = `Kérés: „${m.req}”`;
+  for (const [k, el] of [...chips.children].entries()) el.setAttribute('aria-pressed', k === i);
+}
+showMeta(0);
+
+// ---------------------------------------------------------------- 3D scene
+const R3 = start(D, PAL, i => { cur = i; showMeta(i); });
+const lightBtn = document.getElementById('light');
+if (!R3) {
+  for (const id of ['rebuild', 'spin', 'light']) document.getElementById(id).hidden = true;
+  chips.addEventListener('click', e => { const b = e.target.closest('button'); if (b) showMeta(+b.id.slice(2)); });
+} else {
+  chips.addEventListener('click', e => { const b = e.target.closest('button'); if (b) R3.load(+b.id.slice(2)); });
+  document.getElementById('rebuild').addEventListener('click', () => R3.rebuild());
+  const spinBtn = document.getElementById('spin');
+  spinBtn.setAttribute('aria-pressed', R3.spin);
+  spinBtn.addEventListener('click', () => { R3.setSpin(!R3.spin); spinBtn.setAttribute('aria-pressed', R3.spin); });
+  let li = R3.lightIndex;
+  const label = () => { lightBtn.textContent = `Fény: ${R3.LIGHTS[li].hu}`; };
+  label();
+  lightBtn.addEventListener('click', () => { li = (li + 1) % R3.LIGHTS.length; R3.setLight(li); label(); });
+  R3.load(0);
+}
+}
+</script>
+</body>
+</html>

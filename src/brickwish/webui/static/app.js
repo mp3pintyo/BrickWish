@@ -2,20 +2,13 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
 import { RoundedBoxGeometry } from 'three/addons/RoundedBoxGeometry.js';
 import { brickGeometry as partGeometry, partIcon, partLabel, shapeKind, BRICK_H } from './shapes.js';
+import { lang, onLanguage, t } from './i18n.js';
 
 const WORLD = 20;
 const REDUCED_MOTION = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const LAYER_COLORS = ['#f2b705', '#2f7dba', '#e9eef2', '#3f8a4e', '#d8572a', '#7a8fa3', '#f5d76e', '#24486b'];
 const COOL = new THREE.Color('#2f7dba'), WARM = new THREE.Color('#e89b1c'), BAD = new THREE.Color('#c8372d');
-
-const EXAMPLES = [
-  'barna kutya',
-  'fehér ház piros tetővel',
-  'piros autó',
-  'barna asztal sárga lábakkal',
-  'a yellow duck',
-];
 
 // ---------------- three.js scene ----------------
 const canvas = document.getElementById('view');
@@ -276,11 +269,11 @@ function setStep(k, all = false) {
   });
   const notes = [];
   if (!all) {
-    notes.push(`${st.z + 1}. sor`);
+    notes.push(t('layer', { n: st.z + 1 }));
     if (st.from_below.length)
-      notes.push(st.from_below.length === st.bricks.length ? 'alulról pattintsd fel a fenti elemre'
-                 : `${st.from_below.length} elemet alulról pattints fel`);
-    if (st.stable === false) notes.push('tartsd meg, amíg a következő lépések el nem készülnek');
+      notes.push(st.from_below.length === st.bricks.length ? t('belowAll')
+                 : t('belowSome', { n: st.from_below.length }));
+    if (st.stable === false) notes.push(t('hold'));
   }
   const noteEl = document.getElementById('step-note');
   noteEl.textContent = notes.join('; ');
@@ -301,12 +294,12 @@ function partCounts(indices) {
 
 function renderParts(indices) {
   const list = document.getElementById('parts');
-  list.setAttribute('aria-label', indices ? 'Ehhez a lépéshez kell' : 'A teljes modellhez kell');
+  list.setAttribute('aria-label', t(indices ? 'partsStep' : 'partsAll'));
   list.innerHTML = partCounts(indices ?? bricks.map((b, i) => i)).map(([k, n]) => {
     const [dims, kind, c] = k.split('|');
     const [a, b] = dims.split('x').map(Number);
     const label = partLabel(a, b, kind);
-    return `<li title="${label} elem">${partIcon(a, b, c || undefined, kind)}<span class="qty">${n}</span><span>${label}</span></li>`;
+    return `<li title="${label}">${partIcon(a, b, c || undefined, kind)}<span class="qty">${n}</span><span>${label}</span></li>`;
   }).join('');
 }
 
@@ -325,29 +318,37 @@ let current = null;
 let es = null;
 
 const ex = document.getElementById('examples');
-EXAMPLES.forEach(t => {
-  const b = document.createElement('button');
-  b.type = 'button';
-  b.textContent = t;
-  b.onclick = () => { promptEl.value = t; promptEl.focus(); };
-  ex.appendChild(b);
-});
+function renderExamples() {
+  ex.replaceChildren(...t('examples').map(text => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = text;
+    b.onclick = () => { promptEl.value = text; promptEl.focus(); };
+    return b;
+  }));
+}
+renderExamples();
 
 document.getElementById('temperature').addEventListener('input', e =>
   document.getElementById('temp-out').textContent = (+e.target.value).toFixed(2));
 const guidanceEl = document.getElementById('guidance'), guidanceAuto = document.getElementById('guidance-auto');
 const showGuidance = () => document.getElementById('guidance-out').textContent =
-  guidanceAuto.checked ? 'auto' : (+guidanceEl.value).toFixed(1);
+  guidanceAuto.checked ? t('auto') : (+guidanceEl.value).toFixed(1);
 guidanceEl.addEventListener('input', () => { guidanceAuto.checked = false; showGuidance(); });
 guidanceAuto.addEventListener('change', showGuidance);
 
 fetch('/api/models').then(r => r.json()).then(d => {
   modelSel.innerHTML = d.models.map(m => `<option value="${m.id}">${m.label}</option>`).join('');
+  renderModes();
   modelSel.value = d.loaded || d.default;
   kinds = Object.fromEntries(d.models.map(m => [m.id, m.kind]));
   syncKind(kinds[modelSel.value]);
 });
 let kinds = {};
+const MODES = { text3d: 'modeText3d', 'AvaLovelace/BrickGPT': 'modeOriginal' };   // the others are named after their folder
+function renderModes() {
+  for (const o of modelSel.options) if (MODES[o.value]) o.textContent = t(MODES[o.value]);
+}
 // settings and figures that only belong to one way of building
 function syncKind(kind) {
   document.querySelectorAll('[data-for]').forEach(el => { el.hidden = el.dataset.for !== kind; });
@@ -357,36 +358,53 @@ document.getElementById('size').addEventListener('input', e =>
   document.getElementById('size-out').textContent = e.target.value);
 
 const progressEl = document.getElementById('progress'), pictureEl = document.getElementById('picture');
+// nothing to tell when the wish was in English already
+const translation = (english, prompt) => (english && english.toLowerCase() !== prompt.trim().toLowerCase() ? english : null);
+let pictureEnglish = null;
 function showPicture(src, english) {
+  pictureEnglish = english;
   pictureEl.hidden = !src;
   if (src) pictureEl.querySelector('img').src = src;
   // the translation shows at once if the request was misunderstood
-  pictureEl.querySelector('figcaption').textContent = 'Ebből a képből készül a modell.' + (english ? ` A kérés angolul: „${english}”.` : '');
+  pictureEl.querySelector('figcaption').textContent = t('pictureNote') + (english ? ' ' + t('pictureEnglish', { text: english }) : '');
 }
 
-function setStatus(text, error = false) {
-  statusEl.textContent = text;
+let status = ['start', {}];   // kept, so that it can be said again in the other language
+function setStatus(key, data = {}, error = false) {
+  status = [key, data];
+  statusEl.textContent = t(key, data);
   statusEl.classList.toggle('error', error);
 }
+setStatus('start');
 
+const seconds = s => `${s.toLocaleString(lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s`;
+let stats = null;
 function showStats(d) {
+  stats = d;
   document.getElementById('stats').hidden = false;
   document.getElementById('st-bricks').textContent = d.n ?? bricks.length;
-  document.getElementById('st-time').textContent = d.time != null ? `${d.time.toFixed(1)} s` : '…';
+  document.getElementById('st-time').textContent = d.time != null ? seconds(d.time) : '…';
   document.getElementById('st-regen').textContent = d.regen ?? 0;
-  document.getElementById('st-stable').textContent = d.stable == null ? '…' : d.stable ? 'igen' : 'nem';
+  document.getElementById('st-stable').textContent = d.stable == null ? '…' : t(d.stable ? 'yes' : 'no');
 }
 
+function setBuilding(on) {
+  buildBtn.disabled = on;
+  buildBtn.textContent = t(on ? 'building' : 'build');
+}
+setBuilding(false);
+
+const STAGES = { caption: 'stageCaption', picture: 'stagePicture', model: 'stageModel', bricks: 'stageBricks', load: 'stageLoad',
+                 generate: 'stageGenerate' };
 form.addEventListener('submit', e => {
   e.preventDefault();
   const prompt = promptEl.value.trim();
-  if (!prompt) { setStatus('Előbb írd le, mit szeretnél építeni.', true); promptEl.focus(); return; }
+  if (!prompt) { setStatus('needPrompt', {}, true); promptEl.focus(); return; }
   if (es) es.close();
   clearModel();
   stepsBox.hidden = true;
   document.getElementById('exports').hidden = true;
-  buildBtn.disabled = true;
-  buildBtn.textContent = 'Építés folyamatban…';
+  setBuilding(true);
   let regen = 0;
   const t0 = performance.now();
   showStats({ n: 0, regen: 0 });
@@ -404,15 +422,15 @@ form.addEventListener('submit', e => {
     size: document.getElementById('size').value,
   });
   es = new EventSource('/api/generate?' + q);
-  const finish = () => { clearInterval(clock); progressEl.hidden = true; es.close(); es = null; buildBtn.disabled = false; buildBtn.textContent = 'Építés'; };
+  const finish = () => { clearInterval(clock); progressEl.hidden = true; es.close(); es = null; setBuilding(false); };
   es.addEventListener('status', ev => {
     const d = JSON.parse(ev.data);
-    setStatus(d.message);
+    setStatus(STAGES[d.stage] || d.message, d);   // a message: from a server started before an update
     progressEl.hidden = d.progress == null;
     if (d.progress != null) progressEl.value = d.progress;
   });
-  es.addEventListener('picture', ev => { const p = JSON.parse(ev.data); showPicture(p.src, p.english); });
-  es.addEventListener('translated', ev => setStatus(`Angolul: „${JSON.parse(ev.data).text}”`));
+  es.addEventListener('picture', ev => { const p = JSON.parse(ev.data); showPicture(p.src, translation(p.english, prompt)); });
+  es.addEventListener('translated', ev => setStatus('inEnglish', JSON.parse(ev.data)));
   es.addEventListener('brick', ev => {
     const nb = JSON.parse(ev.data);
     const colorBtn = document.querySelector('[data-color=model]');
@@ -424,13 +442,13 @@ form.addEventListener('submit', e => {
     const d = JSON.parse(ev.data);
     regen = 0;
     truncate(0);
-    setStatus(`${d.k + 1}. változat építése a ${d.n}-ből…`);
+    setStatus('variant', { k: d.k + 1, n: d.n });
     showStats({ n: 0, regen });
   });
   es.addEventListener('rollback', ev => {
     regen++;
     truncate(JSON.parse(ev.data).keep);
-    setStatus(`Instabil részt találtam, ${regen}. újrapróba…`);
+    setStatus('rollback', { n: regen });
     showStats({ n: bricks.length, regen });
   });
   es.addEventListener('done', ev => {
@@ -447,17 +465,14 @@ form.addEventListener('submit', e => {
     frameModel();
     setupSteps();
     showStats({ n: d.bricks.length, time: d.time, regen: d.n_regenerations, stable: d.stable });
-    const pick = d.n_candidates > 1 ? ` ${d.n_candidates} változatból a leírásra legjellemzőbb.` : '';
-    setStatus(d.stable ? 'Kész. A modell fizikailag stabil, megépíthető.' + pick
-                       : 'Kész, de a modell nem stabil. Próbálj másik véletlenmagot.' + pick);
+    setStatus(d.stable ? 'done' : 'doneUnstable', { n: d.n_candidates });
     document.getElementById('exports').hidden = false;
     addHistory(current);
     finish();
   });
   es.addEventListener('error', ev => {
-    let msg = 'A kapcsolat megszakadt a szerverrel. Fut még a brickwish?';
-    try { if (ev.data) msg = 'Hiba: ' + JSON.parse(ev.data).message; } catch { /* keep default */ }
-    setStatus(msg, true);
+    if (ev.data) setStatus('error', JSON.parse(ev.data), true);
+    else setStatus('lost', {}, true);
     finish();
   });
 });
@@ -489,7 +504,7 @@ document.querySelectorAll('[data-export]').forEach(b => b.addEventListener('clic
 
 document.getElementById('guide-btn').addEventListener('click', () => {
   if (!current || !guide) return;
-  localStorage.setItem('brickwish-guide', JSON.stringify({ prompt: current.prompt, bricks: current.bricks,
+  localStorage.setItem('brickwish-guide', JSON.stringify({ prompt: current.prompt, english: current.english, bricks: current.bricks,
                                                           shapes: detail ? shapes : null,
                                                           steps: guide.steps, stable: current.stable }));
   open('/static/guide.html', '_blank');
@@ -501,13 +516,13 @@ let history = JSON.parse(localStorage.getItem(HKEY) || localStorage.getItem('bri
 
 function renderHistory() {
   const ol = document.getElementById('history');
-  if (!history.length) { ol.innerHTML = '<li class="empty">Még nincs korábbi építés.</li>'; return; }
+  if (!history.length) { ol.innerHTML = `<li class="empty">${t('historyEmpty')}</li>`; return; }
   ol.innerHTML = '';
   history.forEach((h, i) => {
     const li = document.createElement('li');
     const b = document.createElement('button');
     b.type = 'button';
-    b.innerHTML = `<span></span><span class="count">${h.bricks.length} tégla${h.stable ? '' : ', instabil'}</span>`;
+    b.innerHTML = `<span></span><span class="count">${t('historyCount', { n: h.bricks.length, stable: h.stable })}</span>`;
     b.firstChild.textContent = h.prompt;
     b.onclick = () => loadHistory(i);
     li.appendChild(b);
@@ -534,13 +549,26 @@ function loadHistory(i) {
   syncDetailButton();
   if (!h.shapes) ensureShapes(h);
   promptEl.value = h.prompt;
-  showPicture(h.picture, h.english);
+  showPicture(h.picture, translation(h.english, h.prompt));
   syncColorButton();
   recolor();
   frameModel();
   setupSteps();
   showStats({ n: h.bricks.length, time: h.time, regen: h.n_regenerations, stable: h.stable });
-  setStatus('Korábbi építés betöltve.');
+  setStatus('historyLoaded');
   document.getElementById('exports').hidden = false;
 }
 renderHistory();
+
+// ---------------- change of language: everything this file has written; the loaded model stays ----------------
+onLanguage(() => {
+  renderExamples();
+  renderModes();
+  showGuidance();
+  setBuilding(buildBtn.disabled);
+  setStatus(...status, statusEl.classList.contains('error'));
+  if (stats) showStats(stats);
+  if (!pictureEl.hidden) showPicture(pictureEl.querySelector('img').src, pictureEnglish);
+  if (steps.length) setStep(+stepRange.value, showAll);
+  renderHistory();
+});

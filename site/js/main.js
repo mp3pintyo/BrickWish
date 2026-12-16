@@ -32,6 +32,7 @@ function translate() {
   if (current) for (const el of $$('[data-t]')) el.innerHTML = t(el.dataset.t, v);
   else for (const el of $$('[data-t]')) if (!STRINGS[lang][el.dataset.t].includes('{')) el.innerHTML = t(el.dataset.t);
   for (const el of $$('[data-alt]')) el.alt = t(el.dataset.alt);
+  for (const el of $$('[data-picture]')) el.src = el.parentElement.href = `img/${el.dataset.picture}${lang === 'en' ? '' : '-' + lang}.webp`;
   for (const a of $$('[data-lang]')) a.setAttribute('aria-current', String(a.dataset.lang === lang));
   if (current) { showParts(); lastStep = null; showTimes(); $('#scene').setAttribute('aria-label', t('sceneLabel', v)); showTest(); invalidate(); }
 }

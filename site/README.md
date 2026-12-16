@@ -26,6 +26,7 @@ put a request there, then:
 uv run python tools/make_site_models.py build      # NVIDIA card, 1-2 minutes per model and the check of every building step
 uv run --with fast-simplification --with scikit-image python tools/make_site_models.py pack
 uv run --with playwright python tools/make_site_pictures.py      # the still picture and the one for shared links
+uv run --with playwright python tools/make_ui_pictures.py        # the program and its guide, English and Hungarian
 ```
 
 ## The idea

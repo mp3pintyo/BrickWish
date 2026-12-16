@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/BufferGeometryUtils.js';
+import { t as text } from './i18n.js';
 
 export const BRICK_H = 1.2;   // brick height in stud pitches (9.6 mm / 8 mm)
 const GAP = 0.04;
@@ -70,9 +71,8 @@ export function shapeKind(shape) {
   return shape === 'round' ? 'round' : shape.startsWith('inv') ? 'inv' : 'slope';
 }
 
-const KIND_HU = { '': '', round: ' henger', slope: ' ferde', inv: ' fordított ferde' };
 export function partLabel(h, w, kind) {
-  return `${Math.min(h, w)}x${Math.max(h, w)}${KIND_HU[kind || '']}`;
+  return `${Math.min(h, w)}x${Math.max(h, w)}${kind ? text(kind) : ''}`;
 }
 
 // Top-view SVG icon of a part. Slopes: the sloped row is hatched and has no studs (regular slope);

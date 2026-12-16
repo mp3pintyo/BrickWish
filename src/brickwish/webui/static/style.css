@@ -52,6 +52,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .brand { display: flex; align-items: center; gap: 10px; }
 .brand h1 { font-size: 1.5rem; font-weight: 800; letter-spacing: -0.01em; margin: 0; }
+.languages { margin-left: auto; display: flex; gap: 2px; }
+.languages button { border: 0; background: none; padding: 4px 6px; font-size: 0.9rem; color: var(--ink-soft); cursor: pointer; }
+.languages button[aria-pressed=true] { color: var(--ink); font-weight: 700; text-decoration: underline;
+  text-decoration-thickness: 2px; text-underline-offset: 4px; }
 .mark { width: 40px; height: 28px; fill: var(--stud); stroke: var(--ink); stroke-width: 2; }
 
 .prompt { display: flex; flex-direction: column; gap: 10px; }
@@ -143,7 +147,7 @@ progress::-moz-progress-bar { background: var(--stud); }
 .exports { display: flex; gap: 6px; flex-wrap: wrap; }
 .exports button {
   flex: 1;
-  padding: 7px 8px;
+  padding: 7px 4px;
   border: 2px solid var(--ink);
   background: var(--plate);
   border-radius: var(--radius-brick);

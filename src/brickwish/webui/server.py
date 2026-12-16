@@ -100,7 +100,7 @@ def _discover_models(extra: list[str]) -> list[dict]:
 
     for m in extra:
         add(m, Path(m).name if os.path.exists(m) else m)
-    add(TEXT3D, 'Kép → 3D modell → kocka (ajánlott)')
+    add(TEXT3D, 'Picture → 3D shape → bricks (recommended)')
     root = Path(os.environ.get('BRICKWISH_MODELS_DIR', 'models'))
     if root.exists():
         # Newest run first; within a run the checkpoint named in its RECOMMENDED file (default 'best') comes
@@ -116,7 +116,7 @@ def _discover_models(extra: list[str]) -> list[dict]:
         for fmt in fmts:
             d = fmt.parent
             add(str(d), f'{d.parent.name}/{d.name}')
-    add('AvaLovelace/BrickGPT', 'AvaLovelace/BrickGPT (eredeti, Llama-1B)')
+    add('AvaLovelace/BrickGPT', 'AvaLovelace/BrickGPT (original, Llama-1B)')
     return found
 
 
@@ -191,8 +191,7 @@ def _shapes(bricks) -> list:
     return detail(bricks)
 
 
-_STAGES = dict(caption='Megfogalmazom a képet…', picture='Megrajzolom a képet…', model='Térbeli modellt készítek a képből…',
-               bricks='Kirakom kockákból…')
+# Share of the progress bar. Only names of stages are sent; their text is in static/i18n.js, in every interface language.
 _STAGE_SPAN = dict(caption=(0, 0.2), picture=(0.2, 0.5), model=(0.5, 0.95), bricks=(0.95, 1))
 
 
@@ -215,7 +214,7 @@ def _build_text3d(prompt: str, seed: int, size: int, send) -> dict:
         nonlocal picture, english
         if event == 'stage':
             lo, hi = _STAGE_SPAN[data[0]]
-            send('status', dict(message=_STAGES[data[0]], progress=round(lo + (hi - lo) * data[1], 3)))
+            send('status', dict(stage=data[0], progress=round(lo + (hi - lo) * data[1], 3)))
         elif event == 'english':
             english = data
             send('translated', dict(text=english))
@@ -250,7 +249,7 @@ def generate(prompt: str, model: str | None = None, seed: int = 42, temperature:
                 if name == TEXT3D:
                     events.put(('done', _build_text3d(prompt, seed, size, lambda ev, data: events.put((ev, data)))))
                     return
-                events.put(('status', dict(message=f'Modell betöltése: {name}')))
+                events.put(('status', dict(stage='load', name=name)))
                 m = _get_model(name)
                 caption = prompt
                 if translate == 'on' or (translate == 'auto' and looks_hungarian(prompt)
@@ -263,7 +262,7 @@ def generate(prompt: str, model: str | None = None, seed: int = 42, temperature:
                 m.num_candidates = candidates
                 m.guidance = guidance
                 transformers.set_seed(seed)
-                events.put(('status', dict(message='Generálás...')))
+                events.put(('status', dict(stage='generate')))
                 t0 = time.time()
 
                 def cb(event, data):

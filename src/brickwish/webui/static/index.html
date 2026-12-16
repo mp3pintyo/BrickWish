@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="hu">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>BrickWish – építs egy mondatból</title>
+  <title data-t="title">BrickWish – build from a sentence</title>
   <link rel="stylesheet" href="/static/style.css">
   <script type="importmap">
     { "imports": { "three": "/static/vendor/three.module.js", "three/addons/": "/static/vendor/" } }
@@ -11,7 +11,7 @@
 </head>
 <body>
   <main class="app">
-    <aside class="sheet" aria-label="Vezérlőpult">
+    <aside class="sheet" aria-label="Controls" data-t-aria-label="controls">
       <header class="brand">
         <svg class="mark" viewBox="0 0 40 28" aria-hidden="true">
           <rect x="1" y="9" width="38" height="18" rx="2"/>
@@ -19,89 +19,94 @@
           <rect x="24" y="2" width="10" height="8" rx="2"/>
         </svg>
         <h1>BrickWish</h1>
+        <div class="languages" role="group" aria-label="Language" data-t-aria-label="language">
+          <button type="button" data-lang="en" lang="en" title="English" aria-pressed="true">EN</button>
+          <button type="button" data-lang="hu" lang="hu" title="Magyar" aria-pressed="false">HU</button>
+        </div>
       </header>
 
       <form id="prompt-form" class="prompt">
-        <label for="prompt">Mit építsünk?</label>
+        <label for="prompt" data-t="promptLabel">What shall we build?</label>
         <textarea id="prompt" rows="3" maxlength="400"
-                  placeholder="Például: piros autó, barna kutya, vagy: a white house with a red roof"></textarea>
-        <div class="examples" id="examples" aria-label="Példák"></div>
-        <button type="submit" id="build-btn" class="build">Építés</button>
+                  placeholder="In any language. For example: a red car, a brown dog, or: une fusée blanche et rouge"
+                  data-t-placeholder="promptHint"></textarea>
+        <div class="examples" id="examples" aria-label="Examples" data-t-aria-label="examplesLabel"></div>
+        <button type="submit" id="build-btn" class="build">Build</button>
         <details class="settings">
-          <summary>Beállítások</summary>
-          <label>Építési mód <select id="model"></select></label>
-          <label data-for="text3d">Méret: a leghosszabb oldal <output id="size-out">20</output> bütyök
+          <summary data-t="settings">Settings</summary>
+          <label><span data-t="mode">Way of building</span> <select id="model"></select></label>
+          <label data-for="text3d"><span><span data-t="sizeBefore">Size: the longest side is</span> <output id="size-out">20</output> <span data-t="sizeAfter">studs</span></span>
             <input type="range" id="size" min="8" max="20" step="1" value="20"></label>
-          <label data-for="bricks">Kreativitás (hőmérséklet) <output id="temp-out">0.6</output>
+          <label data-for="bricks"><span><span data-t="temperature">Creativity (temperature)</span> <output id="temp-out">0.6</output></span>
             <input type="range" id="temperature" min="0.1" max="1.2" step="0.05" value="0.6"></label>
-          <label>Véletlenmag <input type="number" id="seed" value="42" min="0"></label>
-          <label data-for="bricks">Stabilitási újrapróbák (max) <input type="number" id="regens" value="100" min="0" max="500"></label>
-          <label data-for="bricks" title="Mennyire kövesse a leírást. Automatikus: rövid leírásnál (1–3 szó, például „macska”) 1,5, hosszabbnál kikapcsolva. Nélküle rövid szóra gyakran általános tömböt vagy tornyot épít. Nagyobb érték: jellegzetesebb alak, lassabb generálás. A csúszka mozgatása felülírja az automatikust.">Szöveghűség <output id="guidance-out">auto</output>
+          <label><span data-t="seed">Random seed</span> <input type="number" id="seed" value="42" min="0"></label>
+          <label data-for="bricks"><span data-t="regens">Retries for stability (max)</span> <input type="number" id="regens" value="100" min="0" max="500"></label>
+          <label data-for="bricks" data-t-title="guidanceTip"><span><span data-t="guidance">Faithfulness to the text</span> <output id="guidance-out">auto</output></span>
             <input type="range" id="guidance" min="0" max="4" step="0.5" value="1.5"></label>
-          <label class="check" data-for="bricks"><input type="checkbox" id="guidance-auto" checked> Szöveghűség automatikusan</label>
-          <label data-for="bricks" title="Ennyi modellt épít, és azt tartja meg, amelyik a leginkább a leírásra jellemző. Minden változat külön idő.">Változatok (a legjobb marad) <input type="number" id="candidates" value="1" min="1" max="16"></label>
-          <label data-for="bricks">Fordítás angolra
+          <label class="check" data-for="bricks"><input type="checkbox" id="guidance-auto" checked> <span data-t="guidanceAuto">Set the faithfulness automatically</span></label>
+          <label data-for="bricks" data-t-title="candidatesTip"><span data-t="candidates">Variants (the best one is kept)</span> <input type="number" id="candidates" value="1" min="1" max="16"></label>
+          <label data-for="bricks"><span data-t="translate">Translate to English</span>
             <select id="translate">
-              <option value="auto">automatikus (ha a modell nem tud magyarul)</option>
-              <option value="on">mindig</option>
-              <option value="off">soha</option>
+              <option value="auto" data-t="translateAuto">automatic (if the model does not know Hungarian)</option>
+              <option value="on" data-t="translateOn">always</option>
+              <option value="off" data-t="translateOff">never</option>
             </select></label>
         </details>
       </form>
 
       <section class="run" id="run" aria-live="polite">
-        <p class="status" id="status">Írj be egy leírást, és nyomd meg az Építés gombot.</p>
-        <progress id="progress" max="1" value="0" aria-label="Az építés állapota" hidden></progress>
+        <p class="status" id="status">Describe something and press Build.</p>
+        <progress id="progress" max="1" value="0" aria-label="Progress of the build" data-t-aria-label="progress" hidden></progress>
         <figure class="picture" id="picture" hidden>
-          <img alt="A kép, amelyből a modell készült" width="320" height="320">
-          <figcaption>Ebből a képből készül a modell.</figcaption>
+          <img alt="The picture the model was made from" data-t-alt="pictureAlt" width="320" height="320">
+          <figcaption>The model is made from this picture.</figcaption>
         </figure>
         <dl class="stats" id="stats" hidden>
-          <div><dt>Tégla</dt><dd id="st-bricks">0</dd></div>
-          <div><dt>Idő</dt><dd id="st-time">–</dd></div>
-          <div data-for="bricks"><dt>Újrapróba</dt><dd id="st-regen">0</dd></div>
-          <div><dt>Stabil</dt><dd id="st-stable">–</dd></div>
+          <div><dt data-t="bricks">Bricks</dt><dd id="st-bricks">0</dd></div>
+          <div><dt data-t="time">Time</dt><dd id="st-time">–</dd></div>
+          <div data-for="bricks"><dt data-t="retries">Retries</dt><dd id="st-regen">0</dd></div>
+          <div><dt data-t="stable">Stable</dt><dd id="st-stable">–</dd></div>
         </dl>
         <div class="exports" id="exports" hidden>
           <button type="button" data-export="ldr">LDraw (.ldr)</button>
-          <button type="button" data-export="txt">Szöveg (.txt)</button>
-          <button type="button" data-export="png">Kép (.png)</button>
-          <button type="button" id="guide-btn" class="guide" hidden>Építési útmutató</button>
+          <button type="button" data-export="txt" data-t="exportTxt">Text (.txt)</button>
+          <button type="button" data-export="png" data-t="exportPng">Image (.png)</button>
+          <button type="button" id="guide-btn" class="guide" data-t="guideButton" hidden>Building guide</button>
         </div>
       </section>
 
-      <section class="history" aria-label="Korábbi építések">
-        <h2>Korábbi építések</h2>
+      <section class="history" aria-label="Earlier builds" data-t-aria-label="history">
+        <h2 data-t="history">Earlier builds</h2>
         <ol id="history"></ol>
       </section>
     </aside>
 
-    <section class="stage" aria-label="3D nézet">
+    <section class="stage" aria-label="3D view" data-t-aria-label="view">
       <canvas id="view"></canvas>
-      <div class="view-tools" role="group" aria-label="Színezés">
-        <button type="button" data-color="model" aria-pressed="false" hidden>Színek</button>
-        <button type="button" data-color="layers" aria-pressed="true">Rétegek</button>
-        <button type="button" data-color="stability" aria-pressed="false">Terhelés</button>
-        <button type="button" data-color="mono" aria-pressed="false">Sárga</button>
+      <div class="view-tools" role="group" aria-label="Colouring" data-t-aria-label="coloring">
+        <button type="button" data-color="model" aria-pressed="false" data-t="colorModel" hidden>Colours</button>
+        <button type="button" data-color="layers" aria-pressed="true" data-t="colorLayers">Layers</button>
+        <button type="button" data-color="stability" aria-pressed="false" data-t="colorLoad">Load</button>
+        <button type="button" data-color="mono" aria-pressed="false" data-t="colorMono">Yellow</button>
       </div>
       <div class="view-tools detail-tools" id="detail-tools" hidden>
         <button type="button" id="detail" aria-pressed="true"
-                title="A kész modellen ferde elemek és hengerek, ahol beférnek; a stabilitás nem változik">Ferde és kerek elemek</button>
+                data-t="detail" data-t-title="detailTip">Slopes and round parts</button>
       </div>
       <div class="legend" id="legend" hidden>
-        <span>terheletlen</span><i></i><span>a tapadás határán</span><b>instabil</b>
+        <span data-t="loadNone">no load</span><i></i><span data-t="loadLimit">at the limit of the grip</span><b data-t="loadBad">unstable</b>
       </div>
 
       <div class="steps" id="steps" hidden>
         <div class="step-head">
-          <button type="button" id="step-prev" aria-label="Előző lépés">‹</button>
-          <p><span class="step-n" id="step-n">1</span><span class="step-of"> / <span id="step-total">1</span> lépés</span></p>
-          <button type="button" id="step-next" aria-label="Következő lépés">›</button>
-          <button type="button" id="step-all" class="step-all">Teljes modell</button>
+          <button type="button" id="step-prev" aria-label="Previous step" data-t-aria-label="prev">‹</button>
+          <p><span class="step-n" id="step-n">1</span><span class="step-of"> / <span id="step-total">1</span> <span data-t="stepWord">steps</span></span></p>
+          <button type="button" id="step-next" aria-label="Next step" data-t-aria-label="next">›</button>
+          <button type="button" id="step-all" class="step-all" data-t="wholeModel">Whole model</button>
         </div>
-        <input type="range" id="step-range" min="1" max="1" value="1" aria-label="Építési lépés">
+        <input type="range" id="step-range" min="1" max="1" value="1" aria-label="Building step" data-t-aria-label="stepSlider">
         <p class="step-note" id="step-note" aria-live="polite"></p>
-        <ul class="parts" id="parts" aria-label="Ehhez a lépéshez kell"></ul>
+        <ul class="parts" id="parts"></ul>
       </div>
     </section>
   </main>

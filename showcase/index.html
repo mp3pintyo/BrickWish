@@ -309,6 +309,7 @@ const steps = [
   ['Gyorsabb építési útmutató', 'A lépések azonnal látszanak, a fizikai ellenőrzés külön folyamatokban fut, és közben a felület is válaszol.', '30 → 16 s', false],
   ['Önálló projekt: BrickWish', 'Új név, új GitHub-tárhely, tiszta előzmények. Kikerült a régi demó, a textúrázó, a Blender és minden almodul.', 'MIT-licenc', true],
   ['Bemutató oldal a GitHubon', 'Egy kívánság végigjárja az egész utat: rajz, térbeli forma, kockák, kiterített elemek, építés, terheléspróba. Tizenegy kérés nyolc nyelven, szerkesztés nélkül.', '11 / 11 elsőre stabil', true],
+  ['Angolul is', 'A felület és a nyomtatható útmutató magyar vagy angol. A böngésző nyelvét követi, és építés közben is átváltható.', 'EN / HU', false],
 ];
 const stages = [['13–26 s', 'fordítás és leírás: Qwen3.5-9B, 4 bit'], ['23–27 s', 'kép: MOSS-Image'], ['24–46 s', 'térbeli modell: TRELLIS.2'], ['4–7 s', 'stabil, színes kockák: saját kód']];
 const fixes = [
@@ -325,6 +326,7 @@ const fixes = [
   ['Befagyott a felület', 'a fizikai megoldó számolás közben fogta a Python zárját, így egy nagy ház ellenőrzése percekre megállította a szervert. Most külön folyamatokban dolgozik.'],
   ['Foglalt videokártya tétlenül', 'a nyelvi modell és a fizikai folyamatok két kérés között bent maradtak a memóriában. Tíz perc tétlenség után most maguktól kiürülnek, a képes mód hálói pedig már a saját lépésük végén.'],
   ['Kód a háttérben', 'az egyik könyvtár magától töltött le és futtatott kódot a Hugging Face-ről. Ezt letiltottuk, és teszt őrzi.'],
+  ['Levágott oldalak a nyomtatott útmutatóban', 'képernyőn az oldal megnyúlt, papíron viszont lemaradt az alsó két lépés képe és az oldalszám. A képek most a maradék helyhez igazodnak, így minden oldal elfér egy A4-es lapon.'],
 ];
 document.getElementById('steps').innerHTML = steps.map(([t, p, k, hot]) =>
   `<li class="${hot ? 'hot' : ''}"><h3>${esc(t)}</h3><span class="k">${esc(k)}</span><p>${esc(p)}</p></li>`).join('');

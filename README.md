@@ -66,7 +66,8 @@ no paid solver licence.
 ![The web interface with a finished model, its parts list and the picture it was made from](assets/web-ui.webp)
 
 Turn the model around, step through the build, see the parts for each step, or colour the bricks by physical load.
-The interface itself is in Hungarian; requests can be in any language.
+The interface and the printed guide are in English or Hungarian: they follow your browser, and EN / HU at the top switches
+them. Requests can be in any language.
 
 ![The cover and two pages of the printable building guide](assets/guide.webp)
 

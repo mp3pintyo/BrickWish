@@ -197,6 +197,8 @@ modellek súlyait nem tettük közzé; a tanításhoz szükséges kód a `tools/
 - **Terhelés**: a fizikai elemzés szerinti igénybevétel színskálán.
 - **Építési útmutató**: nyomtatható füzet (borító a kész modellel és a teljes alkatrészlistával, utána
   6 vagy 2 lépés oldalanként). A böngésző nyomtatási ablakában „Mentés PDF-ként” választható.
+- **Nyelv**: a felület és az útmutató magyar vagy angol. Alapból a böngésző nyelvét követi, az oldal tetején és az útmutatóban
+  az EN / HU gombbal váltható; a betöltött modell közben megmarad. Egy hivatkozásban `?lang=en` is megadható.
 - Exportálás: LDraw (`.ldr`, lépésekre bontva), szöveg (`.txt`), kép (`.png`).
 
 ### Parancssor
@@ -527,6 +529,17 @@ a korona messze túlnyúlik a vékony törzsön.
   modellenként kb. 225 KB-tal.
 - **Közzététel.** A [pages.yml](.github/workflows/pages.yml) a `main` ágra kerülő változást magától kiteszi. A magyar nyelvű napló
   (`showcase/`) a `/devlog/` címen érhető el. Mit hol kell átírni: [site/README.md](site/README.md).
+
+### 13. Angol felület és útmutató, javított nyomtatás
+
+- **Egy szövegfájl.** Minden felirat a [static/i18n.js](src/brickwish/webui/static/i18n.js) fájlban van, angolul és magyarul. A szerver
+  csak a lépés nevét küldi, a szövegét a böngésző adja hozzá, ezért építés közben is lehet nyelvet váltani. Új nyelvhez egy újabb
+  blokk kell ide és egy gomb a váltóba. Teszt ellenőrzi, hogy a két nyelv teljes.
+- **Angol útmutató angol címmel.** Ha a kérés más nyelvű volt, a címlapon az angol fordítás a cím, alatta ott az eredeti kívánság.
+- **Levágott oldalak nyomtatásban.** Képernyőn az oldal megnyúlt, ha nem fért ki, papíron viszont pontosan egy A4-es lap: a legtöbb
+  oldalon lemaradt az alsó két lépés képe és az oldalszám. A képek most a maradék helyhez igazodnak. Ellenőrizve 5 modellel
+  (96–648 kocka), 6 és 2 lépéses elrendezéssel, mindkét nyelven: egyetlen oldal sem lóg ki.
+- A bemutató oldal és a README képei valódi építésekből készülnek: [make_ui_pictures.py](tools/make_ui_pictures.py).
 
 ## Kiértékelés és tanítás
 

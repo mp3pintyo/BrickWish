@@ -8,6 +8,10 @@
 </p>
 
 <p align="center">
+  <b><a href="https://mp3pintyo.github.io/BrickWish/">See it build a duck, a rocket or a blue elephant, brick by brick</a></b>
+</p>
+
+<p align="center">
   <b>Built with</b><br>
   <a href="https://github.com/QwenLM"><img src="https://img.shields.io/badge/Qwen3.5-language%20model-615CED?style=for-the-badge" alt="Qwen3.5: language model"></a>
   <a href="https://github.com/OpenMOSS/MOSS-Image"><img src="https://img.shields.io/badge/MOSS--Image-picture-E4572E?style=for-the-badge" alt="MOSS-Image: picture"></a>
@@ -146,7 +150,7 @@ models or data.
 | [opus-mt-hu-en](https://huggingface.co/Helsinki-NLP/opus-mt-hu-en) | Hungarian dictionary | Apache-2.0 |
 | [three.js](https://github.com/mrdoob/three.js) | 3D viewer | MIT |
 | [Chivo](https://github.com/Omnibus-Type/Chivo) | typeface | OFL-1.1 |
-| [cloud-lab](https://github.com/lovisdotio/cloud-lab) | clouds of the [showcase page](showcase) | MIT |
+| [cloud-lab](https://github.com/lovisdotio/cloud-lab) | clouds of the [development log page](showcase) | MIT |
 
 The models are downloaded from their own pages and keep their own licences. Full licence texts of the included code are in
 [licenses](licenses). The header picture was arranged with an image model from renders of real BrickWish results; all other

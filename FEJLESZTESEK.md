@@ -496,6 +496,38 @@ mintán; a vitorlásnál és a kacsánál nagy a különbség, a kutyánál kics
 **Középbarna színek.** A paletta egyetlen barnája nagyon sötét, ezért a ló narancssárga lett. Két valódi LEGO-szín
 került a palettába: sötétnarancs (LDraw 484) és közép-nugát (84). A nyelvi modellek 19 színű szótára nem változott.
 
+### 12. Bemutató oldal a GitHub Pagesen (site/)
+
+<https://mp3pintyo.github.io/BrickWish/>, angolul és magyarul. Egyetlen görgetett történet: a kiválasztott kívánság végigjárja,
+amit a program csinál. Rajz, térbeli forma, kockák, kiterített elemkészlet, építés lépésenként, végül a látogató kockákat húzhat ki belőle.
+
+Az adat valódi: a [make_site_models.py](tools/make_site_models.py) 11 kérést futtatott le 42-es véletlenmaggal, az eredményeken
+semmi sincs szerkesztve. Ez egyben a „bármilyen nyelven” ígéret próbája:
+
+| Kérés | Így értette | Kocka | Lépés | Idő | Legnagyobb terhelés |
+|---|---|---|---|---|---|
+| yellow duck | yellow duck | 345 | 84 | 83 s | 1,1% |
+| fehér ház piros tetővel | white house with red roof | 648 | 139 | 78 s | 0,8% |
+| hóember | Snowman | 413 | 97 | 73 s | 1,1% |
+| vitorláshajó | sailboat | 221 | 53 | 79 s | 5,1% |
+| a green tree with a brown trunk | a green tree with a brown trunk | 326 | 79 | 76 s | 41,7% |
+| ein rotes Auto | a red car | 251 | 54 | 80 s | 1,3% |
+| un dinosaurio verde | a green dinosaur | 120 | 27 | 70 s | 1,3% |
+| une fusée blanche et rouge | white and red rocket | 580 | 122 | 77 s | 0,4% |
+| 青い象 | Blue elephant | 243 | 61 | 78 s | 5,4% |
+| un gatto arancione | an orange cat | 217 | 57 | 82 s | 0,5% |
+| żółta łódź podwodna | yellow submarine | 96 | 23 | 71 s | 0,2% |
+
+Mind a 11 elsőre stabil lett. A fa kiugró terhelése egyetlen kockán van: a lomb legalsó rétegeiben, ott, ahol
+a korona messze túlnyúlik a vékony törzsön.
+
+- **Kulcskockák.** Egyetlen kocka kihúzása alig tesz kárt. Az oldal ezért minimális vágással (maximális folyam) megkeresi azt a
+  néhány kockát, amelyen a legtöbb másik függ: a kacsánál 4 kocka tart 326-ot, a háznál 12 tart 609-et. Ez csak a kapcsolódást nézi, az erőket nem.
+- **Megjelenített háló.** A TRELLIS.2 több millió háromszögéből és belső héjából csak a külső felület marad, 16 ezer háromszöggel,
+  modellenként kb. 225 KB-tal.
+- **Közzététel.** A [pages.yml](.github/workflows/pages.yml) a `main` ágra kerülő változást magától kiteszi. A magyar nyelvű napló
+  (`showcase/`) a `/devlog/` címen érhető el. Mit hol kell átírni: [site/README.md](site/README.md).
+
 ## Kiértékelés és tanítás
 
 ```powershell

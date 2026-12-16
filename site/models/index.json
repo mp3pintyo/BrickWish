@@ -1,0 +1,363 @@
+{
+ "palette": [
+  [
+   "#1B2A34",
+   "black",
+   "fekete",
+   0
+  ],
+  [
+   "#0055BF",
+   "blue",
+   "kék",
+   1
+  ],
+  [
+   "#237841",
+   "green",
+   "zöld",
+   2
+  ],
+  [
+   "#C91A09",
+   "red",
+   "piros",
+   4
+  ],
+  [
+   "#F2CD37",
+   "yellow",
+   "sárga",
+   14
+  ],
+  [
+   "#F4F4F4",
+   "white",
+   "fehér",
+   15
+  ],
+  [
+   "#E4CD9E",
+   "tan",
+   "drapp",
+   19
+  ],
+  [
+   "#FE8A18",
+   "orange",
+   "narancssárga",
+   25
+  ],
+  [
+   "#582A12",
+   "brown",
+   "barna",
+   70
+  ],
+  [
+   "#A0A5A9",
+   "light gray",
+   "világosszürke",
+   71
+  ],
+  [
+   "#6C6E68",
+   "dark gray",
+   "sötétszürke",
+   72
+  ],
+  [
+   "#BBE90B",
+   "lime",
+   "világoszöld",
+   27
+  ],
+  [
+   "#958A73",
+   "dark tan",
+   "sötétdrapp",
+   28
+  ],
+  [
+   "#184632",
+   "dark green",
+   "sötétzöld",
+   288
+  ],
+  [
+   "#720E0F",
+   "dark red",
+   "bordó",
+   320
+  ],
+  [
+   "#0A3463",
+   "dark blue",
+   "sötétkék",
+   272
+  ],
+  [
+   "#E4ADC8",
+   "pink",
+   "rózsaszín",
+   29
+  ],
+  [
+   "#5A93DB",
+   "light blue",
+   "világoskék",
+   73
+  ],
+  [
+   "#81007B",
+   "purple",
+   "lila",
+   22
+  ],
+  [
+   "#91501C",
+   "dark orange",
+   "rozsdabarna",
+   484
+  ],
+  [
+   "#AA7D55",
+   "medium nougat",
+   "világosbarna",
+   84
+  ]
+ ],
+ "models": [
+  {
+   "id": "duck",
+   "lang": "en",
+   "request": "yellow duck",
+   "english": "yellow duck",
+   "bricks": 345,
+   "steps": 84,
+   "stable": true,
+   "seconds": {
+    "caption": 18.9,
+    "picture": 23.3,
+    "model": 35.7,
+    "bricks": 4.7
+   },
+   "attempts": 1,
+   "load": 1.1,
+   "size": [
+    328,
+    462
+   ]
+  },
+  {
+   "id": "house",
+   "lang": "hu",
+   "request": "fehér ház piros tetővel",
+   "english": "white house with red roof",
+   "bricks": 648,
+   "steps": 139,
+   "stable": true,
+   "seconds": {
+    "caption": 13.4,
+    "picture": 22.7,
+    "model": 36.3,
+    "bricks": 5.4
+   },
+   "attempts": 1,
+   "load": 0.8,
+   "size": [
+    299,
+    364
+   ]
+  },
+  {
+   "id": "snowman",
+   "lang": "hu",
+   "request": "hóember",
+   "english": "Snowman",
+   "bricks": 413,
+   "steps": 97,
+   "stable": true,
+   "seconds": {
+    "caption": 15.2,
+    "picture": 22.4,
+    "model": 30.8,
+    "bricks": 4.6
+   },
+   "attempts": 1,
+   "load": 1.1,
+   "size": [
+    338,
+    484
+   ]
+  },
+  {
+   "id": "sailboat",
+   "lang": "hu",
+   "request": "vitorláshajó",
+   "english": "sailboat",
+   "bricks": 221,
+   "steps": 53,
+   "stable": true,
+   "seconds": {
+    "caption": 13.0,
+    "picture": 22.6,
+    "model": 35.5,
+    "bricks": 7.7
+   },
+   "attempts": 1,
+   "load": 5.1,
+   "size": [
+    345,
+    439
+   ]
+  },
+  {
+   "id": "tree",
+   "lang": "en",
+   "request": "a green tree with a brown trunk",
+   "english": "a green tree with a brown trunk",
+   "bricks": 326,
+   "steps": 79,
+   "stable": true,
+   "seconds": {
+    "caption": 15.2,
+    "picture": 25.1,
+    "model": 30.1,
+    "bricks": 5.5
+   },
+   "attempts": 1,
+   "load": 41.7,
+   "size": [
+    268,
+    452
+   ]
+  },
+  {
+   "id": "car",
+   "lang": "de",
+   "request": "ein rotes Auto",
+   "english": "a red car",
+   "bricks": 251,
+   "steps": 54,
+   "stable": true,
+   "seconds": {
+    "caption": 18.7,
+    "picture": 23.0,
+    "model": 33.9,
+    "bricks": 4.2
+   },
+   "attempts": 1,
+   "load": 1.3,
+   "size": [
+    467,
+    294
+   ]
+  },
+  {
+   "id": "dinosaur",
+   "lang": "es",
+   "request": "un dinosaurio verde",
+   "english": "a green dinosaur",
+   "bricks": 120,
+   "steps": 27,
+   "stable": true,
+   "seconds": {
+    "caption": 15.7,
+    "picture": 23.7,
+    "model": 26.8,
+    "bricks": 3.6
+   },
+   "attempts": 1,
+   "load": 1.3,
+   "size": [
+    280,
+    368
+   ]
+  },
+  {
+   "id": "rocket",
+   "lang": "fr",
+   "request": "une fusée blanche et rouge",
+   "english": "white and red rocket",
+   "bricks": 580,
+   "steps": 122,
+   "stable": true,
+   "seconds": {
+    "caption": 14.1,
+    "picture": 23.6,
+    "model": 34.7,
+    "bricks": 4.7
+   },
+   "attempts": 1,
+   "load": 0.4,
+   "size": [
+    248,
+    477
+   ]
+  },
+  {
+   "id": "elephant",
+   "lang": "ja",
+   "request": "青い象",
+   "english": "Blue elephant",
+   "bricks": 243,
+   "steps": 61,
+   "stable": true,
+   "seconds": {
+    "caption": 16.7,
+    "picture": 23.6,
+    "model": 31.7,
+    "bricks": 5.9
+   },
+   "attempts": 1,
+   "load": 5.4,
+   "size": [
+    361,
+    432
+   ]
+  },
+  {
+   "id": "cat",
+   "lang": "it",
+   "request": "un gatto arancione",
+   "english": "an orange cat",
+   "bricks": 217,
+   "steps": 57,
+   "stable": true,
+   "seconds": {
+    "caption": 23.0,
+    "picture": 26.1,
+    "model": 28.4,
+    "bricks": 4.5
+   },
+   "attempts": 1,
+   "load": 0.5,
+   "size": [
+    420,
+    483
+   ]
+  },
+  {
+   "id": "submarine",
+   "lang": "pl",
+   "request": "żółta łódź podwodna",
+   "english": "yellow submarine",
+   "bricks": 96,
+   "steps": 23,
+   "stable": true,
+   "seconds": {
+    "caption": 16.3,
+    "picture": 23.9,
+    "model": 26.9,
+    "bricks": 3.7
+   },
+   "attempts": 1,
+   "load": 0.2,
+   "size": [
+    484,
+    320
+   ]
+  }
+ ]
+}

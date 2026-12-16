@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BrickWish: type a wish, get a brick model you can build</title>
+<meta name="description" content="Type a wish in any language and get a stable, coloured brick model with a step-by-step building guide. Open source, runs on your own graphics card.">
+<meta name="theme-color" content="#8fc7e6">
+<link rel="canonical" href="https://mp3pintyo.github.io/BrickWish/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="BrickWish: make a wish, build it in bricks">
+<meta property="og:description" content="Type a wish in any language and get a stable, coloured brick model with a step-by-step building guide.">
+<meta property="og:url" content="https://mp3pintyo.github.io/BrickWish/">
+<meta property="og:image" content="https://mp3pintyo.github.io/BrickWish/img/share.jpg">
+<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="img/icon.svg" type="image/svg+xml">
+<link rel="preload" href="vendor/chivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="modulepreload" href="js/main.js">
+<link rel="stylesheet" href="style.css">
+<noscript><style>.poster { display: block !important } .stop:not(.first) .callout, .stop.build, .stop.test { display: none !important } .stop { height: auto !important }</style></noscript>
+<script type="importmap">{"imports":{
+  "three":"./vendor/three.module.min.js",
+  "three/addons/geometries/RoundedBoxGeometry.js":"./vendor/RoundedBoxGeometry.js",
+  "three/addons/utils/BufferGeometryUtils.js":"./vendor/BufferGeometryUtils.js",
+  "three/addons/environments/RoomEnvironment.js":"./vendor/RoomEnvironment.js"}}</script>
+<script type="module" src="js/main.js"></script>
+</head>
+<body>
+<header>
+  <a class="brand" href="./"><svg viewBox="0 0 50 34" width="50" height="34" aria-hidden="true"><path d="M2 8h5V3.5A1.5 1.5 0 0 1 8.5 2h9A1.5 1.5 0 0 1 19 3.500V8h12V3.500A1.500 1.500 0 0 1 32.500 2h9A1.500 1.500 0 0 1 43 3.500V8h5v24H2z" fill="#f2cd37" stroke="#12222f" stroke-width="3" stroke-linejoin="round"/></svg>BrickWish</a>
+  <nav>
+    <a href="#install" data-t="toInstall">Install it</a>
+    <a href="https://github.com/mp3pintyo/BrickWish">GitHub</a>
+    <span class="langs"><a href="?lang=en" data-lang="en" lang="en" hreflang="en" aria-label="English">EN</a><a href="?lang=hu" data-lang="hu" lang="hu" hreflang="hu" aria-label="Magyar">HU</a></span>
+  </nav>
+</header>
+
+<main>
+<div class="story">
+  <div class="track"><div class="stage">
+    <canvas id="scene" role="img" aria-label="Brick model"></canvas>
+    <img class="poster" src="img/poster.webp" width="1100" height="1100" alt="" loading="lazy">
+  </div></div>
+
+  <section class="stop first"><div class="txt">
+    <h1 data-t="h1">Make a wish. Build it in bricks.</h1>
+    <p class="lead" data-t="lead">Type what you want in any language. BrickWish designs a stable, coloured brick model and the building guide for it, on your own graphics card.</p>
+    <p class="go"><a class="button" href="#install" data-t="toInstall">Install it</a> <a href="https://github.com/mp3pintyo/BrickWish" data-t="toSource">Source on GitHub</a></p>
+    <fieldset><legend data-t="pick">Wishes it has already built</legend><div id="wishes"></div></fieldset>
+    <p class="facts" data-t="facts"><b>345 bricks</b>, 84 steps. Made from the words “yellow duck” in 83 seconds.</p>
+    <p id="status" role="status"></p>
+    <noscript><p>The moving 3D models on this page need JavaScript.</p></noscript>
+    <p class="gl-note" data-t="noGl">Your browser cannot show the 3D model, so here is a picture.</p>
+  </div></section>
+
+  <section class="stop"><div class="txt">
+    <h2 data-t="drawH">First it draws your wish.</h2>
+    <p data-t="drawP">It understood the English request as “yellow duck”, drew this picture, and worked out the whole shape from it, the far side included.</p>
+    <img id="picture" src="models/duck.webp" alt="yellow duck" width="400" height="400" loading="lazy">
+  </div></section>
+
+  <section class="stop"><div class="txt">
+    <h2 data-t="cutH">Then it divides the shape into bricks.</h2>
+    <p data-t="cutP">Standard bricks on a grid of 20 × 20 × 20 studs, in real brick colours. Eyes, buttons and other small details get a brick of their own.</p>
+  </div></section>
+
+  <section class="stop"><div class="txt">
+    <h2 data-t="partsH">These are all the parts.</h2>
+    <p data-t="partsP">345 bricks.</p>
+    <ul id="parts" class="callout"></ul>
+  </div></section>
+
+  <section class="stop build"><div class="txt">
+    <h2 data-t="buildH">The guide takes you step by step.</h2>
+    <p class="step"><span id="step-n">0</span> <span data-t="stepOf">of 84</span></p>
+    <ul id="step-parts" class="callout"></ul>
+    <p id="step-note"></p>
+  </div></section>
+
+  <section class="stop test"><div class="txt">
+    <h2 data-t="testH">Will it hold? Pull one out.</h2>
+    <p data-t="testP">Before you see a model, a physics check works out the forces on every brick.</p>
+    <p id="verdict" role="status" data-t="testHint">Click any brick. Whatever is left hanging on nothing comes down.</p>
+    <p class="go"><button class="button" id="weakest">Pull the key bricks</button> <button class="button plain" id="again" data-t="again" disabled>Rebuild</button></p>
+    <label class="check"><input type="checkbox" id="show-load"> <span data-t="showLoad">Show the load</span></label>
+    <p id="legend" hidden><span data-t="loadLow">none</span><i></i><span data-t="loadHigh">max</span></p>
+    <p class="small" data-t="testNote">This toy only follows which brick is clicked onto which. The program itself calculates with weight and grip.</p>
+  </div></section>
+</div>
+
+<div class="paper">
+  <section class="get">
+    <h2 data-t="getH">What you get</h2>
+    <figure class="guide"><a href="img/guide.webp"><img src="img/guide.webp" width="1894" height="972" loading="lazy" data-alt="guideAlt" alt="The cover and two pages of the printable building guide for the yellow duck"></a>
+      <figcaption><h3 data-t="guideH">A building guide</h3><p data-t="guideP">To print or to save as a PDF: the parts for each step, views from below where you need them, and a warning when something has to be held. Slopes and round parts replace some of the bricks here, so its parts list differs from the one above. You can switch them off.</p></figcaption></figure>
+    <figure class="ui"><a href="img/web-ui.webp"><img src="img/web-ui.webp" width="1800" height="1075" loading="lazy" data-alt="uiAlt" alt="The web interface with the finished duck, its parts list and the picture it was made from"></a>
+      <figcaption><h3 data-t="uiH">A workshop in your browser</h3><p data-t="uiP">Turn the model, go through it step by step, see the load on each brick. Wishes can be in any language; the buttons and the printed guide are in Hungarian for now.</p>
+      <h3 data-t="ldrH">A file for brick software</h3><p data-t="ldrP">Export to LDraw, already divided into steps, and continue in Stud.io, LeoCAD or LPub3D.</p></figcaption></figure>
+  </section>
+
+  <section class="need">
+    <h2 data-t="needH">What it needs</h2>
+    <div>
+      <p data-t="timeP">“yellow duck” took 83 seconds on an RTX 3090. The first wish after a start takes a little longer.</p>
+      <ul id="times"></ul>
+      <ul class="needs">
+        <li data-t="need1"><b>An NVIDIA card</b> with about 10 GB of free memory</li>
+        <li data-t="need2"><b>27 GB of disk space</b> for the models, downloaded at the first wish</li>
+        <li data-t="need3"><b>No account, no API key, no fee.</b> Nothing you type leaves your computer.</li>
+        <li data-t="need4"><b>Windows 11</b> is where it is developed and tested</li>
+      </ul>
+    </div>
+  </section>
+</div>
+
+<section class="install" id="install">
+  <h2 data-t="installH">Install it</h2>
+  <div>
+    <p data-t="installP">You need <a href="https://docs.astral.sh/uv/getting-started/installation/">uv</a>, which takes care of Python and the packages.</p>
+    <div class="code"><pre id="cmd">git clone https://github.com/mp3pintyo/BrickWish.git
+cd BrickWish
+uv sync
+uv run brickwish</pre><button class="button" data-copy="#cmd" data-t="copy">Copy</button></div>
+    <p data-t="installThen">Then open <code>http://127.0.0.1:7860</code> and type your first wish.</p>
+    <p class="cli"><span data-t="cli">Prefer the command line?</span> <code>uv run brickwish-build "a white house with a red roof" --out house</code></p>
+  </div>
+</section>
+
+<div class="paper">
+  <section class="limits">
+    <h2 data-t="limitsH">What it cannot do</h2>
+    <ul><li data-t="limit1">The longest side is 20 studs, so whiskers, spokes and other thin parts disappear.</li>
+    <li data-t="limit2">It builds one object at a time, not a scene.</li>
+    <li data-t="limit3">It can misunderstand a rare word. You see the picture and the English wording, so you can rephrase.</li></ul>
+  </section>
+  <section class="thanks">
+    <h2 data-t="thanksH">Built on the work of others</h2>
+    <p data-t="thanksP">BrickWish grew out of <a href="https://github.com/AvaLovelace1/BrickGPT">BrickGPT</a> (Carnegie Mellon University). The <a href="https://github.com/mp3pintyo/BrickWish#credits-and-licences">full list with licences</a> is on GitHub.</p>
+  </section>
+</div>
+</main>
+
+<footer>
+  <p><a href="https://github.com/mp3pintyo/BrickWish" data-t="toSource">Source on GitHub</a> <a href="devlog/" data-t="logLink">Development log (in Hungarian)</a> <a href="https://github.com/mp3pintyo/BrickWish/blob/main/LICENSE" data-t="license">MIT License</a></p>
+  <p class="small"><span data-t="honest">The models on this page are unedited results of the program.</span> <span data-t="lego">LEGO® is a trademark of the LEGO Group, which does not sponsor, authorise or endorse this project.</span></p>
+</footer>
+</body>
+</html>

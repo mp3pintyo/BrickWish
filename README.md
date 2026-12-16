@@ -24,6 +24,9 @@
   <b>Inspired by</b><br>
   <a href="https://github.com/AvaLovelace1/BrickGPT"><img src="https://img.shields.io/badge/BrickGPT-code-C91A09?style=for-the-badge&logo=github&logoColor=white" alt="BrickGPT: code"></a>
   <a href="https://arxiv.org/abs/2505.05469"><img src="https://img.shields.io/badge/BrickGPT-paper-B31B1B?style=for-the-badge&logo=arxiv&logoColor=white" alt="BrickGPT: paper"></a>
+  <a href="https://github.com/xjtunzy/BrickAnything"><img src="https://img.shields.io/badge/BrickAnything-3D%20to%20bricks-7C3AED?style=for-the-badge&logo=github&logoColor=white" alt="BrickAnything: 3D to bricks"></a>
+  <a href="https://github.com/miniHuiHui/STABLE"><img src="https://img.shields.io/badge/STABLE-point%20clouds%20to%20bricks-0F766E?style=for-the-badge&logo=github&logoColor=white" alt="STABLE: point clouds to bricks"></a>
+  <br>
   <a href="https://huggingface.co/datasets/AvaLovelace/StableText2Brick"><img src="https://img.shields.io/badge/StableText2Brick-dataset-FFD21E?style=for-the-badge&logo=huggingface&logoColor=black" alt="StableText2Brick: dataset"></a>
   <a href="https://objaverse.allenai.org"><img src="https://img.shields.io/badge/Objaverse-3D%20models-265ED4?style=for-the-badge" alt="Objaverse: 3D models"></a>
   <a href="https://github.com/lovisdotio/cloud-lab"><img src="https://img.shields.io/badge/cloud--lab-clouds-7BA7C7?style=for-the-badge&logo=github&logoColor=white" alt="cloud-lab: clouds"></a>
@@ -127,6 +130,11 @@ BrickWish is released under the [MIT License](LICENSE). It grew out of
 [BrickGPT](https://github.com/AvaLovelace1/BrickGPT) by Ava Pun, Kangle Deng, Ruixuan Liu, Deva Ramanan, Changliu Liu and
 Jun-Yan Zhu (Carnegie Mellon University, ICCV 2025), and still contains parts of its code: the brick structure, the stability
 model and the first language model decoder.
+
+Two papers helped us decide to build from a 3D shape instead of letting a language model invent one:
+[BrickAnything](https://github.com/xjtunzy/BrickAnything) ([paper](https://arxiv.org/abs/2605.26182)) and
+[STABLE](https://github.com/miniHuiHui/STABLE) ([paper](https://arxiv.org/abs/2605.06947)). BrickWish uses none of their code,
+models or data.
 
 | Part | Used for | Licence |
 |---|---|---|

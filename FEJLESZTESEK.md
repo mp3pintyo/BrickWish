@@ -441,6 +441,11 @@ házra, a „small red cat” 7 mintájából egy sem volt felismerhető. Az ok 
 (61 macska, 92 ház) és a túltanulás. Macskát rajzolni viszont a képmodellek tudnak, ezért a kockák alakja most egy
 képből készült 3D modellből jön, nem egy 0,6 milliárd paraméteres nyelvi modell fejéből.
 
+A döntésben két cikk is segített: a [BrickAnything](https://github.com/xjtunzy/BrickAnything)
+([cikk](https://arxiv.org/abs/2605.26182)) és a [STABLE](https://github.com/miniHuiHui/STABLE)
+([cikk](https://arxiv.org/abs/2605.06947)) is kész 3D alakból indul, nem szövegből. A kódjukat, a modelljüket és az
+adatukat nem használjuk: náluk tanított modell rakja le a kockákat, nálunk egy szabályokra épülő algoritmus.
+
 | Lépés | Kód | Modell | Licenc |
 |---|---|---|---|
 | 1. A kérés angolra fordítása és a tárgy leírása | [caption.py](src/brickwish/text3d/caption.py) | Qwen3.5-9B, 4 bites (7,6 GB) | Apache-2.0 |

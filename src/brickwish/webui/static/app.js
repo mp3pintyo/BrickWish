@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
 import { RoundedBoxGeometry } from 'three/addons/RoundedBoxGeometry.js';
-import { brickGeometry as partGeometry, partIcon, partLabel, shapeKind, BRICK_H } from './shapes.js';
+import { brickGeometry as partGeometry, partIcon, partLabel, rideHeight, shapeKind, wheelCenter, wheelGeometry, wheelIcon,
+         wheelLabel, BRICK_H, RIM_COLOR, TYRE_COLOR } from './shapes.js';
 import { lang, onLanguage, t } from './i18n.js';
 
 const WORLD = 20;
@@ -58,10 +59,13 @@ scene.add(group);
 let meshes = [];          // index = brick index
 let bricks = [];          // [h, w, x, y, z(, colour hex)]
 let scores = [];
-let shapes = [];          // per brick: null | 'round' | 'slope±x|y' | 'inv±x|y' (brickwish/detailing.py)
+let shapes = [];          // per brick: null | 'round' | 'slope±x|y' | 'inv±x|y' | 'pin±x|y' (brickwish/detailing.py)
+let wheels = [];          // {x, y, z, dir, tyre} (brickwish/wheels.py); a model with wheels stands on them
+let wheelMeshes = [];
 // Slopes and round bricks where they fit; off: rectangular bricks only, as the model generated them
 let detail = localStorage.getItem('brickwish-detail') !== 'off';
-const shapeOf = i => (detail && shapes[i]) || null;
+const isPin = shape => Boolean(shape && shape.startsWith('pin'));   // a part of its own, not a detail
+const shapeOf = i => ((detail || isPin(shapes[i])) && shapes[i]) || null;
 let colorMode = 'layers';
 const anims = [];
 
@@ -106,7 +110,32 @@ function truncate(keep) {
   bricks = bricks.slice(0, keep);
 }
 
-function clearModel() { truncate(0); scores = []; shapes = []; }
+function clearModel() { truncate(0); scores = []; shapes = []; setWheels([]); }
+
+const TYRE = new THREE.MeshStandardMaterial({ color: TYRE_COLOR, roughness: 0.85 });
+const RIM = new THREE.MeshStandardMaterial({ color: RIM_COLOR, roughness: 0.4 });
+function setWheels(list) {
+  wheelMeshes.forEach(m => group.remove(m));
+  wheels = list;
+  wheelMeshes = list.flatMap(w => {
+    const g = wheelGeometry(w), [x, up, y] = wheelCenter(w);
+    return [[g.tyre, TYRE], [g.rim, RIM]].map(([geometry, material]) => {
+      const m = new THREE.Mesh(geometry, material);
+      m.position.set(x - WORLD / 2, up, y - WORLD / 2);
+      m.castShadow = m.receiveShadow = true;
+      group.add(m);
+      return m;
+    });
+  });
+  showWheels(true);
+}
+
+// With its wheels on, the model stands on them (on the studs of the plate); before, its lowest layer is on the plate
+function showWheels(on) {
+  wheelMeshes.forEach(m => { m.visible = on; });
+  group.position.y = on && wheels.length ? rideHeight(wheels) + 0.17 : 0;
+  group.updateMatrixWorld(true);
+}
 
 // rebuilds the meshes with the current shapes (detail toggle, shapes arriving later)
 function rebuildMeshes() {
@@ -119,7 +148,7 @@ function rebuildMeshes() {
 const detailBtn = document.getElementById('detail');
 function syncDetailButton() {
   detailBtn.setAttribute('aria-pressed', String(detail));
-  document.getElementById('detail-tools').hidden = !shapes.some(Boolean);
+  document.getElementById('detail-tools').hidden = !shapes.some(s => s && !isPin(s));
 }
 detailBtn.addEventListener('click', () => {
   detail = !detail;
@@ -132,7 +161,7 @@ async function ensureShapes(model) {
   if (model.shapes) { shapes = model.shapes; return; }
   try {
     const r = await fetch('/api/detail', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                                            body: JSON.stringify({ txt: model.txt }) });
+                                            body: JSON.stringify({ txt: model.txt, wheels: model.wheels || [] }) });
     if (r.ok) model.shapes = (await r.json()).shapes;
   } catch { /* older server: plain bricks */ }
   if (model === current) { shapes = model.shapes || []; syncDetailButton(); rebuildMeshes(); }
@@ -162,6 +191,7 @@ function frameModel() {
   resize();
   const box = new THREE.Box3();
   meshes.forEach(m => { m.position.copy(m.userData.target); box.expandByObject(m); });
+  wheelMeshes.forEach(m => { if (m.visible) box.expandByObject(m); });
   const c = box.getCenter(new THREE.Vector3());
   controls.target.copy(c);
   const dir = camera.position.clone().sub(controls.target).normalize();
@@ -208,7 +238,7 @@ renderer.setAnimationLoop(now => {
 const stepsBox = document.getElementById('steps');
 const stepRange = document.getElementById('step-range');
 const stepAll = document.getElementById('step-all');
-let steps = [];           // [{bricks: [i...], z, from_below: [i...], stable}]
+let steps = [];           // [{bricks: [i...], z, from_below: [i...], stable}], at the end {bricks: [], wheels} for a vehicle
 let stepOf = [];          // brick index -> step index
 let showAll = true;
 let guide = null;         // last /api/instructions answer
@@ -222,7 +252,7 @@ async function setupSteps() {
   const plan = async check => {
     const r = await fetch('/api/instructions', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ txt: model.txt, check, colors: hasColors() ? bricks.map(b => b[5] || null) : null }) });
+      body: JSON.stringify({ txt: model.txt, wheels, check, colors: hasColors() ? bricks.map(b => b[5] || null) : null }) });
     if (!r.ok) throw new Error(r.status);
     return r.json();
   };
@@ -267,9 +297,10 @@ function setStep(k, all = false) {
     m.material.color = all || s === k - 1 ? brickColor(i) : brickColor(i).lerp(faded, 0.72);
     m.material.opacity = 1;
   });
+  showWheels(all || Boolean(st.wheels));
   const notes = [];
   if (!all) {
-    notes.push(t('layer', { n: st.z + 1 }));
+    notes.push(st.wheels ? t('putWheels') : t('layer', { n: st.z + 1 }));
     if (st.from_below.length)
       notes.push(st.from_below.length === st.bricks.length ? t('belowAll')
                  : t('belowSome', { n: st.from_below.length }));
@@ -278,7 +309,7 @@ function setStep(k, all = false) {
   const noteEl = document.getElementById('step-note');
   noteEl.textContent = notes.join('; ');
   noteEl.classList.toggle('warn', !all && st.stable === false);
-  renderParts(all ? null : st.bricks);
+  renderParts(all ? null : st.bricks, all ? wheels : st.wheels || []);
 }
 
 // parts by footprint and shape, and by colour for colour models
@@ -292,7 +323,7 @@ function partCounts(indices) {
   return [...counts].sort((a, b) => b[1] - a[1]);
 }
 
-function renderParts(indices) {
+function renderParts(indices, withWheels) {
   const list = document.getElementById('parts');
   list.setAttribute('aria-label', t(indices ? 'partsStep' : 'partsAll'));
   list.innerHTML = partCounts(indices ?? bricks.map((b, i) => i)).map(([k, n]) => {
@@ -300,7 +331,8 @@ function renderParts(indices) {
     const [a, b] = dims.split('x').map(Number);
     const label = partLabel(a, b, kind);
     return `<li title="${label}">${partIcon(a, b, c || undefined, kind)}<span class="qty">${n}</span><span>${label}</span></li>`;
-  }).join('');
+  }).join('') + (withWheels.length ? `<li title="${wheelLabel(withWheels[0].tyre)}">${wheelIcon(withWheels[0].tyre)}<span class="qty">${withWheels.length}</span>`
+                                    + `<span>${wheelLabel(withWheels[0].tyre)}</span></li>` : '');
 }
 
 stepRange.addEventListener('input', () => setStep(+stepRange.value));
@@ -420,6 +452,7 @@ form.addEventListener('submit', e => {
     ...(guidanceAuto.checked ? {} : { guidance: guidanceEl.value }),
     translate: document.getElementById('translate').value,
     size: document.getElementById('size').value,
+    wheels: document.getElementById('wheels').checked,
   });
   es = new EventSource('/api/generate?' + q);
   const finish = () => { clearInterval(clock); progressEl.hidden = true; es.close(); es = null; setBuilding(false); };
@@ -458,6 +491,7 @@ form.addEventListener('submit', e => {
     scores = d.scores;
     current = { ...d, prompt };
     shapes = d.shapes || [];
+    setWheels(d.wheels || []);
     rebuildMeshes();
     syncDetailButton();
     syncColorButton();
@@ -505,7 +539,7 @@ document.querySelectorAll('[data-export]').forEach(b => b.addEventListener('clic
 document.getElementById('guide-btn').addEventListener('click', () => {
   if (!current || !guide) return;
   localStorage.setItem('brickwish-guide', JSON.stringify({ prompt: current.prompt, english: current.english, bricks: current.bricks,
-                                                          shapes: detail ? shapes : null,
+                                                          shapes: bricks.map((b, i) => shapeOf(i)), wheels,
                                                           steps: guide.steps, stable: current.stable }));
   open('/static/guide.html', '_blank');
 });
@@ -532,7 +566,7 @@ function renderHistory() {
 
 function addHistory(entry) {
   history.unshift({ prompt: entry.prompt, bricks: entry.bricks, scores: entry.scores, txt: entry.txt, ldr: entry.ldr, picture: entry.picture, english: entry.english,
-                    ldr_plain: entry.ldr_plain, shapes: entry.shapes, stable: entry.stable, time: entry.time, n_regenerations: entry.n_regenerations });
+                    ldr_plain: entry.ldr_plain, shapes: entry.shapes, wheels: entry.wheels, stable: entry.stable, time: entry.time, n_regenerations: entry.n_regenerations });
   history = history.slice(0, 30);
   try { localStorage.setItem(HKEY, JSON.stringify(history)); } catch { history = history.slice(0, 10); }
   renderHistory();
@@ -545,6 +579,7 @@ function loadHistory(i) {
   scores = h.scores || [];
   current = h;
   shapes = h.shapes || [];
+  setWheels(h.wheels || []);
   rebuildMeshes();
   syncDetailButton();
   if (!h.shapes) ensureShapes(h);

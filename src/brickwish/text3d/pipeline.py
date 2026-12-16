@@ -35,8 +35,9 @@ def draw(context, negative, seed, device='cuda', size=512, steps=25, progress=No
     return moss_image.decode(latents)
 
 
-def build(request: str, seed: int = 42, size: int = 20, device: str = 'cuda', notify=None) -> dict:
+def build(request: str, seed: int = 42, size: int = 20, device: str = 'cuda', notify=None, wheels: bool = False) -> dict:
     """`notify(event, data)`: 'stage' (name, fraction), 'english' str, 'picture' PIL image with transparent background.
+    `wheels`: vehicles get real wheels.
     Returns the result of `mesh_to_bricks` plus english, caption, picture and seconds per stage."""
     from brickwish.mesh_to_bricks import mesh_to_bricks
     from brickwish.text3d.caption import NEGATIVE, Writer, picture_caption
@@ -56,6 +57,7 @@ def build(request: str, seed: int = 42, size: int = 20, device: str = 'cuda', no
     english = writer.translate(request)
     notify('english', english)
     caption = writer.describe(english)
+    wheels = wheels and writer.kind == 'vehicle'
     context, negative = writer.encode(picture_caption(caption)), writer.encode(NEGATIVE)
     del writer
     done('caption')
@@ -76,7 +78,7 @@ def build(request: str, seed: int = 42, size: int = 20, device: str = 'cuda', no
             notify('stage', ('bricks', 0.0))
             result = mesh_to_bricks(mesh, size=size, tries=8, max_drop=0.1, seed=seed,
                                     prompt=f'{request}, {english}', image=cutout,
-                                    description=caption)
+                                    description=caption, wheels=wheels)
             done('bricks')
         except ValueError as e:  # no clear object in the picture, or its parts do not hang together
             logger.warning(f'Attempt {attempt + 1} for "{request}" failed: {e}')
@@ -94,16 +96,17 @@ def main():
     ap.add_argument('--out', default='model', help='output name without extension (several requests: -1, -2, ...)')
     ap.add_argument('--seed', type=int, default=42)
     ap.add_argument('--size', type=int, default=20, help='longest side in studs')
+    ap.add_argument('--no-wheels', action='store_true', help='vehicles get wheels made of bricks, not real ones')
     args = ap.parse_args()
     for i, request in enumerate(args.request):
         out = Path(args.out if len(args.request) == 1 else f'{args.out}-{i + 1}')
         torch.cuda.reset_peak_memory_stats()
-        r = build(request, seed=args.seed, size=args.size)
+        r = build(request, seed=args.seed, size=args.size, wheels=not args.no_wheels)
         r.pop('picture').save(f'{out}.png')
         r.pop('cutout').save(f'{out}.cutout.png')
         r['request'], r['peak_gb'] = request, round(torch.cuda.max_memory_allocated() / 2 ** 30, 1)
         Path(f'{out}.json').write_text(json.dumps(r, ensure_ascii=False), encoding='utf-8')
-        print(f"{request}: {len(r['bricks'])} bricks, stable: {r['stable']}, dropped {r['n_dropped']}/{r['voxels']}, "
+        print(f"{request}: {len(r['bricks'])} bricks, {len(r['wheels'])} wheels, stable: {r['stable']}, dropped {r['n_dropped']}/{r['voxels']}, "
               f"{r['seconds']}, attempts {r['attempts']}, peak {r['peak_gb']} GB\n  {r['caption']}", flush=True)
 
 

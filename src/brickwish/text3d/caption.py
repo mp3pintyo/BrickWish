@@ -94,9 +94,10 @@ class Writer:
 
     @torch.inference_mode()
     def describe(self, request: str, max_new_tokens=160) -> str:
-        """English request -> description of the object. Always the same answer for the same request."""
-        kind = self._answer(KIND, request, 5).lower().strip('". ')
-        return self._answer(SYSTEM.format(KINDS.get(kind, KINDS['object'])), request, max_new_tokens)
+        """English request -> description of the object. Always the same answer for the same request. `kind` (of KINDS) is
+        set as well."""
+        self.kind = self._answer(KIND, request, 5).lower().strip('". ')
+        return self._answer(SYSTEM.format(KINDS.get(self.kind, KINDS['object'])), request, max_new_tokens)
 
     def translate(self, request: str) -> str:
         """Request in any language -> English. A step of its own: in one step with the description, "hóember" (snowman)

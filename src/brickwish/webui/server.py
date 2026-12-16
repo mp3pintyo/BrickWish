@@ -24,6 +24,7 @@ import threading
 import time
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
+from typing import Literal
 
 import numpy as np
 import uvicorn
@@ -177,18 +178,21 @@ def _hex_to_key(c) -> str | None:
     return rev.get(str(c).lower()) if c else None
 
 
-def _ldr(bricks, colors, shapes=None) -> str:
+def _ldr(bricks, colors, shapes=None, wheels=()) -> str:
     from brickwish.instructions import ldr_line
+    from brickwish.wheels import ldr_wheel
     return ''.join(ldr_line(b, colors[i] if colors else None, shapes[i] if shapes else None) + '0 STEP\n'
-                   for i, b in enumerate(bricks.bricks))
+                   for i, b in enumerate(bricks.bricks)) + (''.join(map(ldr_wheel, wheels)) + '0 STEP\n' if wheels else '')
 
 
-def _shapes(bricks) -> list:
-    """Slopes and round bricks where they fit (brickwish.detailing); the structure itself is unchanged."""
+def _shapes(bricks, wheels=()) -> list:
+    """Slopes and round bricks where they fit (brickwish.detailing) and the bricks with the wheels; the structure itself is
+    unchanged."""
     from brickwish.detailing import detail
+    from brickwish.wheels import pin_shapes
     if not len(bricks) or bricks.has_collisions() or bricks.has_out_of_bounds_bricks():
         return [None] * len(bricks)
-    return detail(bricks)
+    return [pin or shape for pin, shape in zip(pin_shapes(bricks, wheels), detail(bricks))]
 
 
 # Share of the progress bar. Only names of stages are sent; their text is in static/i18n.js, in every interface language.
@@ -203,10 +207,11 @@ def _data_url(image, size: int) -> str:
     return 'data:image/webp;base64,' + base64.b64encode(buf.getvalue()).decode()
 
 
-def _build_text3d(prompt: str, seed: int, size: int, send) -> dict:
+def _build_text3d(prompt: str, seed: int, size: int, wheels: bool, send) -> dict:
     """Runs the text -> picture -> 3D -> bricks pipeline; returns the data of the 'done' event."""
     from brickwish.mesh_to_bricks import to_structure
     from brickwish.text3d.pipeline import build
+    from brickwish.wheels import pin_shapes
     _unload_model()
     picture = english = None
 
@@ -223,12 +228,13 @@ def _build_text3d(prompt: str, seed: int, size: int, send) -> dict:
             send('picture', dict(src=picture, english=english))
 
     t0 = time.time()
-    r = build(prompt, seed=seed, size=size, notify=notify)
-    bricks = to_structure(r['bricks'])
+    r = build(prompt, seed=seed, size=size, notify=notify, wheels=wheels)
+    bricks, wheels = to_structure(r['bricks']), r['wheels']
     colors = [b[5] for b in r['bricks']]
-    shapes = _shapes(bricks)
-    return dict(bricks=[_brick_json(b, c) for b, c in zip(bricks.bricks, colors)], scores=_brick_scores(bricks),
-                txt=bricks.to_txt(), shapes=shapes, ldr=_ldr(bricks, colors, shapes), ldr_plain=_ldr(bricks, colors),
+    shapes = _shapes(bricks, wheels)
+    return dict(bricks=[_brick_json(b, c) for b, c in zip(bricks.bricks, colors)], scores=_brick_scores(bricks, wheels),
+                txt=bricks.to_txt(), shapes=shapes, wheels=wheels, ldr=_ldr(bricks, colors, shapes, wheels),
+                ldr_plain=_ldr(bricks, colors, pin_shapes(bricks, wheels), wheels),
                 time=time.time() - t0, seconds=r['seconds'], n_regenerations=0, stable=r['stable'], caption=r['caption'],
                 model=TEXT3D, picture=picture, english=english, n_candidates=1)
 
@@ -237,7 +243,8 @@ def _build_text3d(prompt: str, seed: int, size: int, send) -> dict:
 def generate(prompt: str, model: str | None = None, seed: int = 42, temperature: float = 0.6,
              max_regenerations: int = 100, candidates: int = Query(1, ge=1, le=16),
              guidance: float | None = Query(None, ge=0, le=8),
-             translate: str = Query('auto', pattern='^(auto|on|off)$'), size: int = Query(20, ge=8, le=20)):
+             translate: str = Query('auto', pattern='^(auto|on|off)$'), size: int = Query(20, ge=8, le=20),
+             wheels: bool = True):
     events: queue.Queue = queue.Queue()
 
     def run():
@@ -247,7 +254,8 @@ def generate(prompt: str, model: str | None = None, seed: int = 42, temperature:
             with _working(), _gpu_lock:
                 name = model or _state['default']
                 if name == TEXT3D:
-                    events.put(('done', _build_text3d(prompt, seed, size, lambda ev, data: events.put((ev, data)))))
+                    events.put(('done', _build_text3d(prompt, seed, size, wheels,
+                                                        lambda ev, data: events.put((ev, data)))))
                     return
                 events.put(('status', dict(stage='load', name=name)))
                 m = _get_model(name)
@@ -308,42 +316,61 @@ def generate(prompt: str, model: str | None = None, seed: int = 42, temperature:
                              headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
 
 
-def _brick_scores(bricks) -> list[float]:
-    """Per-brick physics stability score (0 = no stress, -> 1 = at clutch limit, 1 = unstable)."""
+def _brick_scores(bricks, wheels=()) -> list[float]:
+    """Per-brick physics stability score (0 = no stress, -> 1 = at clutch limit, 1 = unstable); with `wheels`, standing on
+    them."""
+    from brickwish.wheels import supports
     if not len(bricks) or bricks.has_collisions() or bricks.has_out_of_bounds_bricks():
         return []
-    s = bricks.stability_scores()
+    s = bricks.stability_scores(supports=supports(bricks, wheels) if wheels else None)
     return [float(np.max(s[b.slice])) for b in bricks.bricks]
+
+
+class Wheel(BaseModel):
+    """See brickwish.wheels."""
+    x: int
+    y: int
+    z: int
+    dir: Literal['+x', '-x', '+y', '-y']
+    tyre: Literal['24x14', '30.4x14', '37x14']
 
 
 class StructureIn(BaseModel):
     txt: str
+    wheels: list[Wheel] = []
+
+    def read(self):
+        """The structure and its wheels. Raises ValueError if one of them makes no sense."""
+        from brickwish.data import BrickStructure
+        from brickwish.wheels import pin_bricks
+        bricks, wheels = BrickStructure.from_txt(self.txt), [w.model_dump() for w in self.wheels]
+        pin_bricks(bricks, wheels)
+        return bricks, wheels
 
 
 @app.post('/api/stability')
 def stability(body: StructureIn):
-    from brickwish.data import BrickStructure
+    from brickwish.wheels import supports
     try:
-        bricks = BrickStructure.from_txt(body.txt)
+        bricks, wheels = body.read()
     except ValueError as e:
         return JSONResponse(dict(error=str(e)), status_code=400)
-    return dict(scores=_brick_scores(bricks), stable=bool(bricks.is_stable()) if len(bricks) else False,
+    stable = len(bricks) and bricks.is_stable(supports=supports(bricks, wheels) if wheels else None)
+    return dict(scores=_brick_scores(bricks, wheels), stable=bool(stable),
                 connected=bool(bricks.is_connected()) if len(bricks) else False)
 
 
 @app.post('/api/detail')
 def detail_shapes(body: StructureIn):
     """Detailing shapes for a stored structure (e.g. an older history entry)."""
-    from brickwish.data import BrickStructure
     try:
-        bricks = BrickStructure.from_txt(body.txt)
+        bricks, wheels = body.read()
     except ValueError as e:
         return JSONResponse(dict(error=str(e)), status_code=400)
-    return dict(shapes=_shapes(bricks))
+    return dict(shapes=_shapes(bricks, wheels))
 
 
-class InstructionsIn(BaseModel):
-    txt: str
+class InstructionsIn(StructureIn):
     max_per_step: int = 6
     check: bool = True  # physics check of every step; half a minute for 500 bricks, so the UI asks for it separately
     colors: list[str | None] | None = None  # CSS hex colour per brick (colour models)
@@ -353,19 +380,19 @@ class InstructionsIn(BaseModel):
 def instructions(body: InstructionsIn):
     """Assembly instructions: build order grouped into steps, each checked for stability unless `check` is false
     (see brickwish.instructions)."""
-    from brickwish.data import BrickStructure
     from brickwish.instructions import plan_steps, steps_to_ldr
+    from brickwish.wheels import pin_shapes
     try:
-        bricks = BrickStructure.from_txt(body.txt)
+        bricks, wheels = body.read()
     except ValueError as e:
         return JSONResponse(dict(error=str(e)), status_code=400)
     with _working() if body.check else contextlib.nullcontext():
         steps = plan_steps(bricks, max_per_step=max(1, min(20, body.max_per_step)), check_stability=body.check,
-                           executor=_physics_pool() if body.check else None)
+                           executor=_physics_pool() if body.check else None, wheels=wheels)
     colors = [_hex_to_key(c) for c in body.colors] if body.colors and len(body.colors) == len(bricks) else None
-    shapes = _shapes(bricks)
+    shapes = _shapes(bricks, wheels)
     return dict(steps=[s.to_json() for s in steps], shapes=shapes, ldr=steps_to_ldr(bricks, steps, colors, shapes),
-                ldr_plain=steps_to_ldr(bricks, steps, colors))
+                ldr_plain=steps_to_ldr(bricks, steps, colors, pin_shapes(bricks, wheels)))
 
 
 def main():

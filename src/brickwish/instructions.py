@@ -8,6 +8,8 @@ part that is already built, lowest layer first, and groups neighbouring bricks o
 
 Each step can optionally be checked with the physics model: if the partial build is not stable on its own (e.g. an
 overhang whose counterweight comes later), the step is flagged so the instructions can tell the builder to hold it.
+
+The wheels of a vehicle (brickwish.wheels) are pushed on in a last step of their own: until then the body stands on the table.
 """
 from dataclasses import dataclass, field
 
@@ -16,6 +18,7 @@ import math
 import numpy as np
 
 from brickwish.data import Brick, BrickStructure
+from brickwish.wheels import ldr_wheel, supports
 
 
 @dataclass
@@ -24,9 +27,11 @@ class Step:
     z: int                                 # layer of the bricks in this step
     from_below: list[int] = field(default_factory=list)  # bricks attached under an already placed brick
     stable: bool | None = None             # is the build stable after this step (None: not checked)
+    wheels: list[dict] = field(default_factory=list)     # pushed on in this step
 
     def to_json(self) -> dict:
-        return dict(bricks=self.bricks, z=self.z, from_below=self.from_below, stable=self.stable)
+        return dict(bricks=self.bricks, z=self.z, from_below=self.from_below, stable=self.stable,
+                    **(dict(wheels=self.wheels) if self.wheels else {}))
 
 
 def _contacts(bricks: list[Brick]) -> tuple[list[set[int]], list[set[int]]]:
@@ -54,7 +59,7 @@ def is_stable(bricks: list[tuple]) -> bool:
 
 
 def plan_steps(structure: BrickStructure, max_per_step: int = 6, check_stability: bool = True,
-               executor=None) -> list[Step]:
+               executor=None, wheels: list[dict] | None = None) -> list[Step]:
     """`executor`: a ProcessPoolExecutor for the physics checks. Threads would not help: the LP solver keeps the
     interpreter lock while it works, so they run one after the other and stall the whole process."""
     bricks = structure.bricks
@@ -103,6 +108,9 @@ def plan_steps(structure: BrickStructure, max_per_step: int = 6, check_stability
             prefixes.append([(b.h, b.w, b.x, b.y, b.z) for b in (bricks[i] for i in order)])
         for s, f in zip(steps, (executor.map if executor else map)(is_stable, prefixes)):
             s.stable = f
+    if wheels:
+        stable = bool(structure.is_stable(supports=supports(structure, wheels))) if check_stability else None
+        steps.append(Step(bricks=[], z=min(w['z'] for w in wheels), stable=stable, wheels=list(wheels)))
     return steps
 
 
@@ -123,5 +131,6 @@ def steps_to_ldr(structure: BrickStructure, steps: list[Step], colors: list | No
     for s in steps:
         for i in s.bricks:
             out.append(ldr_line(structure.bricks[i], colors[i] if colors else None, shapes[i] if shapes else None))
+        out.extend(ldr_wheel(w) for w in s.wheels)
         out.append('0 STEP\n')
     return ''.join(out)

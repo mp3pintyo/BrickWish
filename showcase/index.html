@@ -170,7 +170,7 @@ footer a{color:#fff}
 <section class="band" id="lepesek">
   <div class="wrap">
     <div class="sec-head">
-      <h2>Tizenhat lépés az eredeti kutatási kódtól</h2>
+      <h2>Húsz lépés az eredeti kutatási kódtól</h2>
       <p>Az eredeti BrickGPT Linuxra, fizetős Gurobi-optimalizálóra és angol szövegre készült, egy modell akár egy percig is épült. Az alábbi lépések egymásra épülnek, ebben a sorrendben készültek.</p>
     </div>
     <ol class="steps" id="steps"></ol>
@@ -310,6 +310,7 @@ const steps = [
   ['Önálló projekt: BrickWish', 'Új név, új GitHub-tárhely, tiszta előzmények. Kikerült a régi demó, a textúrázó, a Blender és minden almodul.', 'MIT-licenc', true],
   ['Bemutató oldal a GitHubon', 'Egy kívánság végigjárja az egész utat: rajz, térbeli forma, kockák, kiterített elemek, építés, terheléspróba. Tizenegy kérés nyolc nyelven, szerkesztés nélkül.', '11 / 11 elsőre stabil', true],
   ['Angolul is', 'A felület és a nyomtatható útmutató magyar vagy angol. A böngésző nyelvét követi, és építés közben is átváltható.', 'EN / HU', false],
+  ['Valódi kerekek', 'A járművek szabványos, forgó kereket kapnak egy 2×2-es kocka csapjára, Technic nélkül. A modellnek az asztalon és a kerekein állva is stabilnak kell lennie.', '12 járműből 10', true],
 ];
 const stages = [['13–26 s', 'fordítás és leírás: Qwen3.5-9B, 4 bit'], ['23–27 s', 'kép: MOSS-Image'], ['24–46 s', 'térbeli modell: TRELLIS.2'], ['4–7 s', 'stabil, színes kockák: saját kód']];
 const fixes = [
@@ -327,6 +328,7 @@ const fixes = [
   ['Foglalt videokártya tétlenül', 'a nyelvi modell és a fizikai folyamatok két kérés között bent maradtak a memóriában. Tíz perc tétlenség után most maguktól kiürülnek, a képes mód hálói pedig már a saját lépésük végén.'],
   ['Kód a háttérben', 'az egyik könyvtár magától töltött le és futtatott kódot a Hugging Face-ről. Ezt letiltottuk, és teszt őrzi.'],
   ['Levágott oldalak a nyomtatott útmutatóban', 'képernyőn az oldal megnyúlt, papíron viszont lemaradt az alsó két lépés képe és az oldalszám. A képek most a maradék helyhez igazodnak, így minden oldal elfér egy A4-es lapon.'],
+  ['Kicsavarodó kerekek', 'a nehéz tűzoltóautó alatt a kerék kifelé feszítette a csapos kockát, és a kötés a határára ért. Most minden tengely fölött egy keresztbe tett, hosszú kocka fogja le.'],
 ];
 document.getElementById('steps').innerHTML = steps.map(([t, p, k, hot]) =>
   `<li class="${hot ? 'hot' : ''}"><h3>${esc(t)}</h3><span class="k">${esc(k)}</span><p>${esc(p)}</p></li>`).join('');

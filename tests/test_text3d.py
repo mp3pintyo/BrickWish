@@ -212,7 +212,7 @@ def test_view_direction_of_the_picture_is_found(mesh, azimuth):
 def test_web_ui_streams_the_pipeline(monkeypatch):
     from brickwish.webui import server
 
-    def build(request, seed, size, notify):
+    def build(request, seed, size, notify, wheels):
         notify('stage', ('picture', 0.5))
         notify('english', 'box')
         notify('picture', cut_out(picture(False)))
@@ -260,7 +260,7 @@ def test_a_failed_request_leaves_nothing_loaded(monkeypatch):
     from brickwish.webui import server
     alive = []
 
-    def build(request, seed, size, notify):
+    def build(request, seed, size, notify, wheels):
         network = torch.nn.Linear(2, 2)
         alive.append(weakref.ref(network))
         raise RuntimeError('out of memory')

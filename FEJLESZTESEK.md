@@ -21,6 +21,7 @@ Röviden:
 - **Színes modell (v2)**, amely alapfogalmakat (fa, kutya, macska, ház…) is tanult az Objaverse-ből.
 - **v3 nyelvi modell** (a korábbi, kockákat közvetlenül író út; továbbra is választható), amely a kétszínű leírásokat is követi („fehér ház piros tetővel”, „zöld fa barna törzzsel”).
 - **Ferde elemek és hengerek** a kész modellen, ahol beférnek, a stabilitás megváltozása nélkül.
+- **Valódi, forgó kerekek** a járműveken, szabványos elemekből, Technic nélkül ([14. pont](#14-valódi-kerekek-a-járműveken)).
 
 ## Eredmények
 
@@ -541,6 +542,36 @@ a korona messze túlnyúlik a vékony törzsön.
   (96–648 kocka), 6 és 2 lépéses elrendezéssel, mindkét nyelven: egyetlen oldal sem lóg ki.
 - A bemutató oldal és a README képei valódi építésekből készülnek: [make_ui_pictures.py](tools/make_ui_pictures.py).
 
+### 14. Valódi kerekek a járműveken
+
+![Rendőrautó, iskolabusz, kisteherautó és furgon, mind valódi kerekeken](assets/wheels.webp)
+
+Egy érdeklődő kérése volt. A kód: [wheels.py](src/brickwish/wheels.py).
+
+- **Csak szabványos, sima elemek, Technic nélkül.** Így építi a LEGO is az alapdobozaiban (például 10698):
+
+  | Elem | Szám | Szerepe |
+  |---|---|---|
+  | 2×2-es kocka csappal | 6232 | ugyanúgy rakható, mint egy sima 2×2-es; a csapján forog a kerék |
+  | kerék 18×14 | 55981 | 16 mm = 2 bütyök mély |
+  | gumi 24×14 / 30,4×14 / 37×14 | 89201 / 92402 / 35578 | a képen látott kerékhez legközelebbi méret |
+
+- **Felismerés.** Csak akkor fut, ha a nyelvi modell járműnek látja a kérést. Az oldalakon, alul sötét, kerek foltokat keres, a két
+  oldalon párban. Ha nincs két tiszta pár, marad a kockákból épült kerék.
+- **Beillesztés.** A régi kerék kockái kikerülnek, a helyük a karosszéria színét kapja, a gumi körül 1 mm szabad marad. A karosszéria a
+  csapokon áll, a magasságát a gumi adja.
+- **Fizika két helyzetben.** Építés közben a karosszéria az asztalon fekszik, a végén a kerekein áll. A stabilitásnak mindkettőben teljesülnie
+  kell. A második helyzetben a talaj a kerekek alatt, a kockán kívül nyom felfelé.
+- **Keresztkocka a tengelyek fölött.** A kerék kifelé csavarja a csapos kockát, ezért egy nehezebb tűzoltóautónál a kötés a határára ért.
+  Egy hosszú, keresztbe tett kocka fogja le. Négy vagy hat bütyök szélességnél egyetlen 2×4-es vagy 2×6-os fogja mindkét oldalt, öt vagy hét
+  szélességnél két eltolt, egysoros kocka.
+- **Utolsó lépés.** Az útmutatóban, a 3D nézetben és az LDraw-fájlban is a kerekek felnyomása a legutolsó lépés.
+- **Eredmény.** 12 különböző járműből 10 kapott valódi kereket, és mind a 10 stabil. A traktor (eltérő méretű, fehér felnis kerekek) és a gőzmozdony
+  (összeérő kerekek) kockakerekes maradt.
+- **Közben talált hibák.** Ami az asztalon csak letéve állt, a kerekeken leesett volna: most csak az marad meg, ami a csapos kockákhoz kapcsolódik.
+  Ha az egyik oldalon nem látszott kerék, a program a túloldali kereket nézte annak: a kerék most csak a jármű külső oldalán lehet.
+- Kikapcsolható: a felületen a „A járművek valódi kereket kapnak” beállítással, parancssorban a `--no-wheels` kapcsolóval.
+
 ## Kiértékelés és tanítás
 
 ```powershell
@@ -576,6 +607,7 @@ Tesztek: `uv run pytest tests`.
 - A legnagyobb modell 20×20×20 bütyök. Ekkora méretben a vékony részek (bajusz, küllő, antenna) elvesznek.
 - A kép → 3D mód egyszerre egy tárgyat épít, jelenetet nem. Kb. 10 GB szabad GPU-memória kell hozzá; ha más program
   is használja a kártyát, sokszorosára lassul.
+- Egy jármű minden kereke egyforma méretű, és nem kormányozható. Vonaton, traktoron, biciklin a kerék kockákból épül.
 - A nyelvi modell ritka szavakat félrefordíthat. A felület mutatja a képet, így ez látszik; ilyenkor segít az
   angol vagy a részletesebb kérés.
 - A HiGHS degenerált esetekben más (azonos költségű) erőeloszlást adhat, mint a Gurobi, ezért a

@@ -50,13 +50,21 @@
 These are unedited results. The Hungarian requests mean "white house with a red roof", "snowman", "sailboat" and
 "brown table with yellow legs". In a test with 24 requests every model was physically stable on the first attempt.
 
+Vehicles drive on real wheels:
+
+![A police car, a school bus, a pickup truck and a van, each standing on four standard wheels with tyres](assets/wheels.webp)
+
+The wheels are ordinary parts without any Technic: they are pushed onto the pin of a 2 × 2 brick
+([6232](https://www.bricklink.com/v2/catalog/catalogitem.page?P=6232)) and turn freely. If no clear pairs of wheels can be found on
+the model, as on a tractor with large and small wheels, they are built from bricks.
+
 ## How it works
 
 1. **Understand.** Qwen3.5-9B (4-bit) translates the request to English and describes a compact, buildable version of the object.
 2. **Draw.** MOSS-Image draws it as a brick model in front of a plain background, which is then cut away.
 3. **Turn into 3D.** TRELLIS.2 turns the picture into a coloured 3D model.
 4. **Build.** The 3D model is divided into standard bricks in real brick colours, on a 20 × 20 × 20 stud grid. Eyes, buttons and other small details get a brick of their own.
-5. **Check.** A physics model solved with HiGHS confirms that the structure holds together and stands up.
+5. **Check.** A physics model solved with HiGHS confirms that the structure holds together and stands up, and that a vehicle also holds while it stands on its wheels.
 
 The picture and 3D steps are written in plain PyTorch inside this project. You need no ComfyUI, no compiled extensions and
 no paid solver licence.
@@ -100,6 +108,8 @@ uv run brickwish-build "a white house with a red roof" --out house        # text
 uv run python -m brickwish.mesh_to_bricks model.glb --out model.json      # any 3D model to bricks
 ```
 
+With `--no-wheels`, `brickwish-build` makes the wheels of vehicles from bricks.
+
 <details>
 <summary><b>The other way: a language model that writes the bricks directly</b></summary>
 
@@ -119,6 +129,7 @@ Measurements and the lessons learned are in the [development log](FEJLESZTESEK.m
 
 - The longest side is 20 studs, so whiskers, spokes and other thin parts disappear.
 - It builds one object at a time, not a scene.
+- All wheels of a vehicle are the same size, and they do not steer. Trains, tractors and bicycles keep wheels made of bricks.
 - Rare words can be mistranslated. The interface shows the picture and the English wording, so you can spot it and rephrase.
 
 ## Tests

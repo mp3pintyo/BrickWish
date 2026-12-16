@@ -28,6 +28,7 @@ from scipy import ndimage
 from brickwish.data import Brick, BrickStructure
 from brickwish.data.colors import KEYS, NONE, color_distance, object_colors, srgb_to_lab
 from brickwish.models.compact import library_dimensions
+from brickwish.wheels import fit_wheels, supports
 
 W = 20
 COLOR_KEYS = KEYS + [NONE]
@@ -388,16 +389,20 @@ def layout_layer(mask_color: np.ndarray, z: int, rng: random.Random, below: np.n
     return out
 
 
-def layout(occ: np.ndarray, color: np.ndarray, seed: int = 0):
+def layout(occ: np.ndarray, color: np.ndarray, seed: int = 0, fixed=()):
+    """`fixed`: bricks (h, w, x, y, z, color) that must be part of the layout."""
     rng = random.Random(seed)
     bricks = []
     below = None
     for z in range(W):
         mc = np.where(occ[:, :, z], color[:, :, z], -1)
-        if not (mc >= 0).any():
+        given = [(h, w, x, y, c) for h, w, x, y, zz, c in fixed if zz == z]
+        for h, w, x, y, _ in given:
+            mc[x:x + h, y:y + w] = -1
+        if not given and not (mc >= 0).any():
             below = None
             continue
-        layer = layout_layer(mc, z, rng, below)
+        layer = given + layout_layer(mc, z, rng, below)
         ids = np.full((W, W), -1)
         for k, (h, w, x, y, c) in enumerate(layer):
             ids[x:x + h, y:y + w] = k
@@ -406,8 +411,9 @@ def layout(occ: np.ndarray, color: np.ndarray, seed: int = 0):
     return bricks
 
 
-def keep_grounded(bricks):
-    """Drops bricks not connected (through stud contacts) to a brick on the ground. Returns (kept, dropped_count)."""
+def keep_grounded(bricks, carriers=()):
+    """Drops bricks not connected (through stud contacts) to a brick on the ground, or to one of the `carriers` (the bricks
+    with the wheels) if there are any: the others would stay on the table. Returns (kept, dropped_count)."""
     n = len(bricks)
     grid = np.full((W, W, W), -1)
     for k, (h, w, x, y, z, c) in enumerate(bricks):
@@ -418,7 +424,7 @@ def keep_grounded(bricks):
             if 0 <= zz < W:
                 ids = grid[x:x + h, y:y + w, zz]
                 adj[k].update(int(i) for i in np.unique(ids[ids >= 0]))
-    seen = set(k for k, b in enumerate(bricks) if b[4] == 0)
+    seen = set(k for k, b in enumerate(bricks) if (b in carriers if carriers else b[4] == 0))
     stack = list(seen)
     while stack:
         k = stack.pop()
@@ -439,12 +445,35 @@ def to_structure(bricks) -> BrickStructure:
     return BrickStructure([Brick(h=h, w=w, x=x, y=y, z=z) for h, w, x, y, z, _c in bricks])
 
 
+def lay_bricks(occ, color, tries: int, max_drop: float, seed: int, fixed=(), wheels=()) -> dict | None:
+    """The first stable layout of `tries`, else the first one that loses at most `max_drop` of the voxels, else None.
+    With `wheels` it has to be stable both on the table, while it is built, and on its wheels."""
+    n_vox = int(occ.sum())
+    best = None
+    for t in range(tries):
+        bricks = layout(occ, color, seed=seed * 100 + t, fixed=fixed)
+        kept, _ = keep_grounded(bricks, [b for b in fixed if b[4] == 0])
+        vol = sum(h * w for h, w, *_ in kept)
+        if not kept or (n_vox - vol) > max_drop * n_vox:
+            continue
+        kept = sort_dataset_order(kept)
+        structure = to_structure(kept)
+        stable = structure.is_stable() and (not wheels or structure.is_stable(supports=supports(structure, wheels)))
+        cand = dict(bricks=[(h, w, x, y, z, COLOR_KEYS[c]) for h, w, x, y, z, c in kept], stable=bool(stable),
+                    n_dropped=n_vox - vol, voxels=n_vox, wheels=list(wheels))
+        if stable:
+            return cand
+        best = best or cand
+    return best
+
+
 def mesh_to_bricks(mesh, size: int = 18, tries: int = 4, max_drop: float = 0.05, seed: int = 0,
-                   prompt: str = '', image=None, description: str = ''):
+                   prompt: str = '', image=None, description: str = '', wheels: bool = False):
     """`mesh`: a file, or (Z-up vertices, triangles, sRGB vertex colours). `image`: the picture the mesh was made from, which decides the colours.
     `prompt`: colours named in it are preferred when a colour of the mesh is between two palette colours.
     `description`: the caption of the picture; its colours count as well, but less.
-    Returns dict(bricks=[(h,w,x,y,z,color_key)], stable, n_dropped, voxels) or raises ValueError."""
+    `wheels`: it is a vehicle; give it real wheels if they can be found (brickwish.wheels).
+    Returns dict(bricks=[(h,w,x,y,z,color_key)], stable, n_dropped, voxels, wheels) or raises ValueError."""
     pts, cols = sample_arrays(*mesh, seed=seed) if isinstance(mesh, tuple) else sample_mesh(mesh, seed=seed)
     if image is not None and not isinstance(image, Image.Image):
         image = Image.open(image)
@@ -464,20 +493,12 @@ def mesh_to_bricks(mesh, size: int = 18, tries: int = 4, max_drop: float = 0.05,
     n_vox = int(occ.sum())
     if n_vox < 8:
         raise ValueError('too few voxels')
-    best = None
-    for t in range(tries):
-        bricks = layout(occ, color, seed=seed * 100 + t)
-        kept, dropped = keep_grounded(bricks)
-        vol = sum(h * w for h, w, *_ in kept)
-        if not kept or (n_vox - vol) > max_drop * n_vox:
-            continue
-        kept = sort_dataset_order(kept)
-        stable = bool(to_structure(kept).is_stable())
-        cand = dict(bricks=[(h, w, x, y, z, COLOR_KEYS[c]) for h, w, x, y, z, c in kept], stable=stable,
-                    n_dropped=n_vox - vol, voxels=n_vox)
-        if stable:
-            return cand
-        best = best or cand
+    fitted = fit_wheels(occ, color) if wheels else None
+    if fitted:
+        driving = lay_bricks(*fitted[:2], tries, max_drop, seed, *fitted[2:])
+        if driving and driving['stable']:
+            return driving
+    best = lay_bricks(occ, color, tries, max_drop, seed)
     if best is None:
         raise ValueError('mostly disconnected from the ground')
     return best

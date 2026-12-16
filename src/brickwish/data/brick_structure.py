@@ -189,23 +189,25 @@ class BrickStructure:
             return False  # Supported from above
         return True
 
-    def is_stable(self, solver: str = 'highs') -> bool:
+    def is_stable(self, solver: str = 'highs', supports: dict | None = None) -> bool:
         if self.has_floating_bricks() or self.has_collisions():
             return False
-        return bool(self.stability_scores(solver).max() < 1)
+        return bool(self.stability_scores(solver, supports).max() < 1)
 
-    def stability_scores(self, solver: str = 'highs') -> np.ndarray:
+    def stability_scores(self, solver: str = 'highs', supports: dict | None = None) -> np.ndarray:
         """
         Physics-based stability scores per voxel (1 = unstable brick, [0, 1) = stable, 0 = empty).
         :param solver: 'highs' (default, open source, no licence needed) or 'gurobi' (original, needs a licence).
+        :param supports: for a structure on wheels, see `brickwish.wheels.supports` ('highs' only).
         """
         if self.has_collisions():
             raise ValueError('Cannot compute stability scores - structure has colliding bricks.')
         if self.has_out_of_bounds_bricks():
             raise ValueError('Cannot compute stability scores - structure has out of bounds bricks.')
         score_fn = {'highs': stability_score_highs, 'gurobi': stability_score}[solver]
+        extra = {} if supports is None else dict(supports=supports)
         scores, _, _, _, _ = score_fn(self.to_json(), brick_library,
-                                      StabilityConfig(world_dimension=(self.world_dim,) * 3))
+                                      StabilityConfig(world_dimension=(self.world_dim,) * 3), **extra)
         return scores
 
     def is_connected(self) -> bool:

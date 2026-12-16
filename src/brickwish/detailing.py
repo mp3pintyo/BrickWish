@@ -15,7 +15,8 @@ and height, so the structure the physics check accepted stays exactly as stable:
 
 Shapes are given per brick as strings: None (plain brick), 'round', 'slope+x', 'slope-x', 'slope+y', 'slope-y',
 'inv+x', ... The direction is where the slope goes down (from the full row to the cut-away row), in brick
-coordinates (x along h, y along w).
+coordinates (x along h, y along w). The 2x2 bricks that carry the wheels of a vehicle are 'pin+x', 'pin-x', ...: the pin
+points that way. They are not chosen here but by brickwish.wheels.
 """
 import numpy as np
 
@@ -24,11 +25,15 @@ from brickwish.data import Brick, BrickStructure
 SLOPE_PART = {1: '3040b.dat', 2: '3039.dat', 4: '3037.dat'}
 INV_PART = {1: '3665.dat', 2: '3660.dat'}
 ROUND_PART = '3062b.dat'
+PIN_PART = '6232.dat'
 
 # LDraw rotation for a slope part going down towards each direction. The parts are modelled with the 2-long axis
 # along LDraw Z, the full row centred on the origin and the cut-away row at -Z; our x is LDraw X, our y is LDraw Z.
 _ROT = {'-y': '1 0 0 0 1 0 0 0 1', '+y': '-1 0 0 0 1 0 0 0 -1',
         '-x': '0 0 1 0 1 0 -1 0 0', '+x': '0 0 -1 0 1 0 1 0 0'}
+# the brick with pin has its origin in the middle and the pin along +X
+_ROT_PIN = {'+x': '1 0 0 0 1 0 0 0 1', '-x': '-1 0 0 0 1 0 0 0 -1',
+            '+y': '0 0 -1 0 1 0 1 0 0', '-y': '0 0 1 0 1 0 -1 0 0'}
 
 NAME_HU = {'round': 'henger', 'slope': 'ferde', 'inv': 'fordított ferde'}
 
@@ -110,6 +115,8 @@ def part_id(brick: Brick, shape: str | None) -> str:
     kind = shape_kind(shape)
     if kind == 'round':
         return ROUND_PART
+    if kind == 'pin':
+        return PIN_PART
     if kind in ('slope', 'inv'):
         across = brick.w if shape[-1] == 'x' else brick.h
         return (SLOPE_PART if kind == 'slope' else INV_PART)[across]
@@ -119,6 +126,9 @@ def part_id(brick: Brick, shape: str | None) -> str:
 def ldr_line(brick: Brick, shape: str | None, code: int) -> str:
     """LDraw line (without STEP) for a brick drawn as the given shape, in LDraw colour `code`."""
     kind = shape_kind(shape)
+    if kind == 'pin':
+        return (f'1 {code} {(brick.x + 1) * 20} {brick.z * -24} {(brick.y + 1) * 20} {_ROT_PIN[shape[-2:]]} '
+                f'{PIN_PART}\n')
     if kind not in ('slope', 'inv'):
         line = brick.to_ldr().replace('0 STEP\n', '')
         rest = line.split(' ', 2)[2]

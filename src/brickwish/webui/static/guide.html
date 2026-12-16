@@ -86,11 +86,13 @@
 
 <script type="module">
 import * as THREE from 'three';
-import { brickGeometry, partIcon as shapeIcon, partLabel, shapeKind, BRICK_H as BH } from '/static/shapes.js';
+import { brickGeometry, partIcon as shapeIcon, partLabel, shapeKind, wheelCenter, wheelGeometry, wheelIcon, wheelLabel,
+         BRICK_H as BH, RIM_COLOR, TYRE_COLOR } from '/static/shapes.js';
 import { lang, onLanguage, t } from '/static/i18n.js';
 
 const W = 20;
 const data = JSON.parse(localStorage.getItem('brickwish-guide') || 'null');
+const wheels = (data && data.wheels) || [];
 const shapeOf = i => (data && data.shapes && data.shapes[i]) || null;
 const doc = document.getElementById('doc');
 
@@ -124,6 +126,8 @@ function brickMat(c, isNew) {
   }
   return matCache.get(k);
 }
+const TYRE = new THREE.MeshStandardMaterial({ color: TYRE_COLOR, roughness: 0.85 });
+const RIM = new THREE.MeshStandardMaterial({ color: RIM_COLOR, roughness: 0.4 });
 const EDGE_NEW = new THREE.LineBasicMaterial({ color: '#1b2a3a' });
 const EDGE_OLD = new THREE.LineBasicMaterial({ color: '#8c9cab' });
 
@@ -134,11 +138,15 @@ function place(o, h, w, x, y, z) {
 }
 
 // Frames the given bricks from a fixed direction; minR keeps the first, tiny steps from being blown up.
-function frame(bricks, minR = 0, el = 0.58, az = 0.78) {
+function frame(bricks, minR = 0, el = 0.58, az = 0.78, withWheels = false) {
   const box = new THREE.Box3();
   for (const [h, w, x, y, z] of bricks) {
     box.expandByPoint(new THREE.Vector3(x - W / 2, z * BH, W / 2 - y));
     box.expandByPoint(new THREE.Vector3(x + h - W / 2, (z + 1) * BH + 0.2, W / 2 - y - w));
+  }
+  if (withWheels) for (const w of wheels) {
+    const [x, up, y] = wheelCenter(w), r = parseFloat(w.tyre) / 16;
+    for (const s of [-r, r]) box.expandByPoint(new THREE.Vector3(x + s - W / 2, up + s, W / 2 - y - s));
   }
   const c = box.getCenter(new THREE.Vector3());
   const r = Math.max(minR, box.getSize(new THREE.Vector3()).length() / 2);
@@ -189,7 +197,7 @@ function chooseView(bricks, visible, highlight, minR) {
   return best.slice(0, 2);
 }
 
-function render(bricks, visible, highlight) {
+function render(bricks, visible, highlight, withWheels = false) {
   scene.children.filter(o => o.userData.brick).forEach(o => scene.remove(o));
   visible.forEach(i => {
     const [h, w, x, y, z, c] = bricks[i];
@@ -203,12 +211,21 @@ function render(bricks, visible, highlight) {
       scene.add(o);
     }
   });
+  if (withWheels) for (const w of wheels) {
+    const g = wheelGeometry(w), [x, up, y] = wheelCenter(w);
+    for (const o of [new THREE.Mesh(g.tyre, TYRE), new THREE.Mesh(g.rim, RIM), new THREE.LineSegments(g.edges, EDGE_NEW)]) {
+      o.position.set(x - W / 2, up, W / 2 - y);
+      o.scale.z = -1;
+      o.userData.brick = true;
+      scene.add(o);
+    }
+  }
   renderer.render(scene, camera);
   return canvas.toDataURL('image/png');
 }
 
 // ---------- parts ----------
-function partsList(bricks, indices) {
+function partsList(bricks, indices, withWheels = []) {
   const counts = new Map();
   for (const i of indices) {
     const [h, w, , , , c] = bricks[i];
@@ -220,7 +237,8 @@ function partsList(bricks, indices) {
     const [a, b] = dims.split('x').map(Number);
     return `<li>${shapeIcon(a, b, c || undefined, kind, `${Math.min(a, b) * 3.2 + 1.5}mm`)}<span class="qty">${n}</span>`
       + `<span class="dim">${partLabel(a, b, kind)}</span></li>`;
-  }).join('') + '</ul>';
+  }).join('') + (withWheels.length ? `<li>${wheelIcon(withWheels[0].tyre, '9mm')}<span class="qty">${withWheels.length}</span>`
+    + `<span class="dim">${wheelLabel(withWheels[0].tyre)}</span></li>` : '') + '</ul>';
 }
 function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
 
@@ -238,10 +256,10 @@ function build(perPage) {
   const cover = document.createElement('section');
   cover.className = 'page cover';
   cover.innerHTML = `<h1>${esc(name)}</h1>
-    <p class="meta">${t('guideFacts', { bricks: bricks.length, steps: steps.length, stable: data.stable })}${
+    <p class="meta">${t('guideFacts', { bricks: bricks.length, steps: steps.length, stable: data.stable, wheels: wheels.length })}${
       translated ? '<br>' + esc(t('guideWish', { prompt })) : ''}</p>
-    <div class="hero"><img alt="${t('guideModel')}" src="${(frame(bricks), render(bricks, all, null))}"></div>
-    <div class="bom"><h2>${t('guideParts')}</h2>${partsList(bricks, all)}</div>${foot(1)}`;
+    <div class="hero"><img alt="${t('guideModel')}" src="${(frame(bricks, 0, undefined, undefined, true), render(bricks, all, null, true))}"></div>
+    <div class="bom"><h2>${t('guideParts')}</h2>${partsList(bricks, all, wheels)}</div>${foot(1)}`;
   doc.appendChild(cover);
 
   const placed = [];
@@ -255,10 +273,10 @@ function build(perPage) {
       placed.push(...st.bricks);
       // new bricks hidden in the default view (e.g. clicked on from below) get a view where they can be seen
       const highlight = new Set(st.bricks);
-      const [az, el] = chooseView(bricks, placed, highlight, 7);
-      frame(placed.map(i => bricks[i]), 7, el, az);
+      const [az, el] = st.wheels ? [VIEWS[0][0], 0.2] : chooseView(bricks, placed, highlight, 7);
+      frame(placed.map(i => bricks[i]), 7, el, az, Boolean(st.wheels));
       const below = el < 0;
-      const notes = [];
+      const notes = st.wheels ? [t('guideWheels')] : [];
       if (below) notes.push(t('viewBelow'));
       else if (az !== VIEWS[0][0]) notes.push(t('viewOther'));
       if (st.from_below.length) notes.push(st.from_below.length === st.bricks.length
@@ -266,8 +284,8 @@ function build(perPage) {
       if (st.stable === false) notes.push(t('guideHold'));
       const card = document.createElement('article');
       card.className = 'step';
-      card.innerHTML = `<header><span class="n">${k + 1}</span><div class="callout">${partsList(bricks, st.bricks)}</div></header>
-        <div class="img"><img alt="${t('guideStep', { n: k + 1 })}" src="${render(bricks, placed, highlight)}"></div>
+      card.innerHTML = `<header><span class="n">${k + 1}</span><div class="callout">${partsList(bricks, st.bricks, st.wheels)}</div></header>
+        <div class="img"><img alt="${t('guideStep', { n: k + 1 })}" src="${render(bricks, placed, highlight, Boolean(st.wheels))}"></div>
         <p class="note${st.stable === false ? ' warn' : ''}">${notes.join(' ')}</p>`;
       grid.appendChild(card);
     }

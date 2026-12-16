@@ -65,11 +65,15 @@ class _LPBuilder:
         self.n_ub += 1
 
 
-def stability_score_highs(brick_structure: dict, brick_library: dict, cfg: StabilityConfig = StabilityConfig()):
+def stability_score_highs(brick_structure: dict, brick_library: dict, cfg: StabilityConfig = StabilityConfig(),
+                          supports: dict[int, list[tuple[float, float]]] | None = None):
     """
     Drop-in replacement for ``stability_score`` (Gurobi). Same inputs, same outputs:
     ``(analysis_score, num_vars, num_constr, total_t, solve_t)``, where ``analysis_score`` is a voxel grid with
     1 for unstable bricks, ``max_pull_force / T`` in [0, 1) for stable bricks and 0 for empty voxels.
+
+    ``supports``: the structure does not lie on the ground but stands on wheels: brick number (counted from 0) -> points
+    (x, y) in studs, where the ground pushes that brick up. The pin of the wheel carries the moment of that push.
     """
     t_start = time.time()
     world_dim = tuple(cfg.world_dimension)
@@ -185,9 +189,18 @@ def stability_score_highs(brick_structure: dict, brick_library: dict, cfg: Stabi
         for i in range(b['x'], b['x'] + b['h']):
             for j in range(b['y'], b['y'] + b['w']):
                 if k == 0:
-                    add_vertical_contact(None, bi, i, j)
+                    if supports is None:
+                        add_vertical_contact(None, bi, i, j)
                 elif owner[i, j, k - 1] >= 0:
                     add_vertical_contact(int(owner[i, j, k - 1]), bi, i, j)
+
+    for bi, points in (supports or {}).items():
+        cx, cy = centre(bi)
+        for px, py in points:  # voxel i is centred on i, its edges are at i and i + 1 studs
+            (N,) = lp.new_vars(1)
+            lp.add(row(bi, FZ), N, 1.0)
+            lp.add(row(bi, T1), N, (py - 0.5 - cy) * L)
+            lp.add(row(bi, T2), N, -(px - 0.5 - cx) * L)
 
     # ---- Residuals: expr - e_pos + e_neg = rhs (weight), |residual| = e_pos + e_neg ----
     rhs = np.zeros(n_bricks * 5)

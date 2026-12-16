@@ -29,6 +29,9 @@ uv run --with playwright python tools/make_site_pictures.py      # the still pic
 uv run --with playwright python tools/make_ui_pictures.py        # the program and its guide, English and Hungarian
 ```
 
+`build` and `pack` take ids to do only some of them, for example `pack car`. Vehicles get real wheels, as in the program: their data
+has a `wheels` list, and the page treats them as parts that go on in the last step.
+
 ## The idea
 
 The page behaves like a building guide for the wish you pick. One model goes through everything the program does: drawing, 3D

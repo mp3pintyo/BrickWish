@@ -40,6 +40,7 @@ def build(only):
     from brickwish import mesh_to_bricks as m2b
     from brickwish.instructions import plan_steps
     from brickwish.text3d import pipeline, trellis2
+    from brickwish.wheels import supports
     RAW.mkdir(parents=True, exist_ok=True)
     seen = {}
     image_to_mesh, voxelize = trellis2.image_to_mesh, m2b.voxelize
@@ -72,22 +73,22 @@ def build(only):
         lang, request = REQUESTS[key]
         started = time.time()
         try:
-            r = pipeline.build(request, seed=SEED)
+            r = pipeline.build(request, seed=SEED, wheels=True)
         except ValueError as e:
             print(f'{key}: FAILED: {e}', flush=True)
             continue
         took = time.time() - started
         bricks = m2b.to_structure(r['bricks'])
-        scores = bricks.stability_scores()
+        scores = bricks.stability_scores(supports=supports(bricks, r['wheels']) if r['wheels'] else None)
         load = [float(np.max(scores[b.slice])) for b in bricks.bricks]
-        steps = [s.to_json() for s in plan_steps(bricks, check_stability=True)]
+        steps = [s.to_json() for s in plan_steps(bricks, check_stability=True, wheels=r['wheels'])]
         r.pop('picture').save(RAW / f'{key}.png')
         r.pop('cutout').save(RAW / f'{key}.cutout.png')
         v, f, c = seen['mesh']
         np.savez_compressed(RAW / f'{key}.npz', v=np.c_[v, np.ones(len(v))] @ seen['affine'], f=f, c=c)
         (RAW / f'{key}.json').write_text(json.dumps(dict(r, request=request, lang=lang, load=load, steps=steps,
                                                          took=round(took, 1)), ensure_ascii=False), encoding='utf-8')
-        print(f"{key}: \"{request}\" -> \"{r['english']}\", {len(r['bricks'])} bricks, stable {r['stable']}, attempts "
+        print(f"{key}: \"{request}\" -> \"{r['english']}\", {len(r['bricks'])} bricks, {len(r['wheels'])} wheels, stable {r['stable']}, attempts "
               f"{r['attempts']}, {len(steps)} steps, {took:.0f} s, max load {max(load):.2f}", flush=True)
 
 
@@ -117,9 +118,10 @@ def small_mesh(v, f, c, picture, cells=150, faces=16000):
     return sv / [1, 1, 1.2], sf[:, ::-1], np.median(cols[seen][near], axis=1)
 
 
-def pack():
+def pack(only):
     from PIL import Image
     from brickwish.data.colors import HEX, KEYS, LDRAW_CODE, NAME_EN, NAME_HU
+    from brickwish.wheels import BRICK, PIN_HEIGHT, TYRES
     SITE.mkdir(parents=True, exist_ok=True)
     index = []
     for key in REQUESTS:
@@ -129,9 +131,17 @@ def pack():
         r = json.loads(raw.read_text(encoding='utf-8'))
         picture = Image.open(RAW / f'{key}.cutout.png')
         picture = picture.crop(picture.getchannel('A').getbbox())
+        wheels = r.get('wheels', [])
+        index.append(dict(id=key, lang=r['lang'], request=r['request'], english=r['english'], bricks=len(r['bricks']),
+                          **(dict(wheels=len(wheels)) if wheels else {}), steps=len(r['steps']), stable=r['stable'],
+                          seconds=r['seconds'], attempts=r['attempts'], load=round(100 * max(r['load']), 1), size=picture.size))
+        if only and key not in only:
+            continue
         picture.save(SITE / f'{key}.webp', quality=88)
         z = np.load(RAW / f'{key}.npz')
         v, f, c = small_mesh(z['v'], z['f'], z['c'], picture)
+        if wheels:  # the lowest layer is off the ground then, the mesh still stands on it
+            v[:, 2] -= (TYRES[wheels[0]['tyre']]['diameter'] / 2 - PIN_HEIGHT) / BRICK
         order = [i for s in r['steps'] for i in s['bricks']]
         step = {i: k for k, s in enumerate(r['steps']) for i in s['bricks']}
         b64 = lambda a: base64.b64encode(a.tobytes()).decode()
@@ -142,11 +152,10 @@ def pack():
             below=[order.index(i) for s in r['steps'] for i in s['from_below']],
             mesh=dict(v=b64(np.clip(np.round(v * 2048 + 4096), 0, 65535).astype('<u2')), c=b64(np.round(c.clip(0, 1) * 255).astype('u1')),
                       f=b64(f.astype('<u2'))))
+        if wheels:  # [x, y, z, direction of the pin, tyre], see brickwish.wheels; pushed on in the last step
+            data['wheels'] = [[w[k] for k in ('x', 'y', 'z', 'dir', 'tyre')] for w in wheels]
         assert len(v) < 65536
         (SITE / f'{key}.json').write_text(json.dumps(data, separators=(',', ':')), encoding='utf-8')
-        index.append(dict(id=key, lang=r['lang'], request=r['request'], english=r['english'], bricks=len(r['bricks']),
-                          steps=len(r['steps']), stable=r['stable'], seconds=r['seconds'], attempts=r['attempts'],
-                          load=round(100 * max(r['load']), 1), size=picture.size))
         print(key, len(f), 'faces', (SITE / f'{key}.json').stat().st_size // 1024, 'KB')
     palette = [[HEX[k], NAME_EN[k], NAME_HU[k], LDRAW_CODE[k]] for k in KEYS]
     (SITE / 'index.json').write_text(json.dumps(dict(palette=palette, models=index), ensure_ascii=False, indent=1), encoding='utf-8')
@@ -156,6 +165,6 @@ if __name__ == '__main__':
     sys.stdout.reconfigure(encoding='utf-8')  # requests in any script, also on a Windows console
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('what', choices=['build', 'pack'])
-    ap.add_argument('only', nargs='*', help='ids to build')
+    ap.add_argument('only', nargs='*', help='ids to build or pack (default: all)')
     args = ap.parse_args()
-    build(args.only) if args.what == 'build' else pack()
+    build(args.only) if args.what == 'build' else pack(args.only)

@@ -21,7 +21,8 @@ function values() {
   if (!current) return {};
   const esc = s => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
   const took = Object.values(current.seconds).reduce((a, b) => a + b, 0);
-  return { bricks: num(current.bricks), steps: num(current.steps), request: esc(current.request), english: esc(current.english),
+  return { bricks: num(current.bricks), andWheels: current.wheels ? t('andWheels', { n: current.wheels }) : '', wheelNote: current.wheels ? t('wheelNote', { tyre: tyreSize(stage.model.wheels[0].tyre) }) : '',
+           steps: num(current.steps), request: esc(current.request), english: esc(current.english),
            took: num(took), lang: LANGUAGES[lang][current.lang], load: num(current.load, 1), kinds: parts.length };
 }
 
@@ -44,15 +45,21 @@ for (const a of $$('[data-lang]')) a.addEventListener('click', e => {
 });
 
 // ---------------------------------------------------------------------- parts, drawn from above as in a building guide
+const tyreSize = tyre => tyre.split('x').map(x => num(+x, 1)).join('×');
 function partIcon(p) {
-  const u = 10, W = p.long * u + 2, H = p.short * u + 2, hex = index.palette[p.color][0];
+  if (p.tyre) {
+    const s = p.long * 10 + 2, ring = (r, fill) => `<circle cx="${s / 2}" cy="${s / 2}" r="${r}" fill="${fill}" stroke="#12222f" stroke-width="1.3"/>`;
+    return `<svg viewBox="0 0 ${s} ${s}" width="${s * 0.9}" aria-hidden="true">${ring(p.long * 5, '#23262a')}${ring(11.2, '#c9ced2')}${ring(3, '#8c9cab')}</svg>`;
+  }
+  const u = 10, pin = p.pin ? 14 : 0, W = p.long * u + 2, H = p.short * u + 2, hex = index.palette[p.color][0];
   let studs = '';
   for (let i = 0; i < p.long; i++) for (let j = 0; j < p.short; j++) studs += `<circle cx="${1 + u * (i + 0.5)}" cy="${1 + u * (j + 0.5)}" r="3"/>`;
   const dark = parseInt(hex.slice(1, 3), 16) * 0.3 + parseInt(hex.slice(3, 5), 16) * 0.59 + parseInt(hex.slice(5), 16) * 0.11 < 70;
-  return `<svg viewBox="0 0 ${W} ${H}" width="${W * 0.9}" aria-hidden="true"><rect x="1" y="1" width="${W - 2}" height="${H - 2}" rx="1.5" fill="${hex}" stroke="#12222f" stroke-width="1.3"/><g fill="#fff" fill-opacity="${dark ? 0.22 : 0.35}" stroke="#12222f" stroke-width=".9" stroke-opacity=".75">${studs}</g></svg>`;
+  return `<svg viewBox="0 0 ${W + pin} ${H}" width="${(W + pin) * 0.9}" aria-hidden="true">${pin ? `<rect x="${W - 1}" y="${H / 2 - 3}" width="${pin}" height="6" rx="1.5" fill="${hex}" stroke="#12222f" stroke-width="1.3"/>` : ''}<rect x="1" y="1" width="${W - 2}" height="${H - 2}" rx="1.5" fill="${hex}" stroke="#12222f" stroke-width="1.3"/><g fill="#fff" fill-opacity="${dark ? 0.22 : 0.35}" stroke="#12222f" stroke-width=".9" stroke-opacity=".75">${studs}</g></svg>`;
 }
 const colorName = c => index.palette[c][lang === 'hu' ? 2 : 1];
-const partHtml = p => `<li>${partIcon(p)}<span><b>${p.n}×</b> <span class="sr">${colorName(p.color)}</span> ${p.short}×${p.long}</span></li>`;
+const partName = p => p.tyre ? t('wheel', { tyre: tyreSize(p.tyre) }) : `<span class="sr">${colorName(p.color)}</span> ${p.short}×${p.long}${p.pin ? ' ' + t('pin') : ''}`;
+const partHtml = p => `<li>${partIcon(p)}<span><b>${p.n}×</b> ${partName(p)}</span></li>`;
 
 function showParts() {
   const room = innerWidth < 800 ? 6 : 14;
@@ -65,10 +72,10 @@ function showStep(k) {
   if (k === lastStep) return;
   lastStep = k;
   $('#step-n').textContent = k;
-  const now = stage.model.bricks.filter(b => b.step === k - 1), below = now.filter(b => b.fromBelow).length;
+  const now = stage.model.items.filter(b => b.step === k - 1), below = now.filter(b => b.fromBelow).length;
   $('#step-parts').innerHTML = partsOf(now).map(partHtml).join('');
   $('#step-parts').classList.toggle('empty', !now.length);
-  $('#step-note').textContent = k === 0 ? t('stepStart') : stage.model.hold.has(k - 1) ? t('stepHold') : below ? t('stepBelow', { n: below }) : k === current.steps ? t('stepDone') : '';
+  $('#step-note').textContent = k === 0 ? t('stepStart') : stage.model.hold.has(k - 1) ? t('stepHold') : below ? t('stepBelow', { n: below }) : k === current.steps ? t(current.wheels ? 'stepWheels' : 'stepDone') : '';
 }
 
 function showTimes() {
@@ -109,7 +116,7 @@ function scrollState(y) {
 
 // ---------------------------------------------------------------------- the loop: draws only when something changed
 let wanted = false, lastTime = 0, intro = null, leaving = null, drag = null, yaw = 0, spinV = 0, loadOn = false, load = 0;
-function invalidate() { if (!wanted && stage) { wanted = true; requestAnimationFrame(frame); } }
+function invalidate() { if (!wanted && stage?.model) { wanted = true; requestAnimationFrame(frame); } }
 
 function frame(now) {
   wanted = false;
@@ -180,7 +187,7 @@ function arrive() {
   current = index.models.find(m => m.id === id);
   reset();
   stage.setModel(data, index.palette);
-  parts = partsOf(stage.model.bricks);
+  parts = partsOf(stage.model.items);
   keys = keyBricks(stage.model, stage.gone);
   yaw = spinV = 0;
   intro = reduced || query.has('u') ? null : 0;
@@ -220,12 +227,12 @@ scene.addEventListener('pointercancel', drop);
 scene.addEventListener('pointerleave', () => { if (stage?.hover >= 0) { stage.hover = -1; invalidate(); } });
 
 let last = null, keys = [];
-function pull(list) { last = { pulled: list.length, fell: stage.pull(list) }; stage.hover = -1; keys = keyBricks(stage.model, stage.gone); showTest(); invalidate(); }
+function pull(list) { last = { pulled: list.length, wheel: list[0] >= current.bricks, fell: stage.pull(list) }; stage.hover = -1; keys = keyBricks(stage.model, stage.gone); showTest(); invalidate(); }
 function reset() { if (!stage) return; const fresh = !stage.gone.size; stage.rebuild(); last = null; if (current && !fresh) { keys = keyBricks(stage.model, stage.gone); showTest(); } }
 function showTest() {
-  const gone = stage.gone.size;
-  $('#verdict').textContent = !last ? t('testHint')
-    : `${t(last.pulled === 1 ? 'pulledOne' : 'pulledMany', { n: num(last.pulled) })} ${last.fell ? t('fell', { n: num(last.fell) }) : t('fellNone')} ${t('standing', { up: num(current.bricks - gone), bricks: num(current.bricks) })}`;
+  const gone = stage.gone.size, out = [...stage.gone].filter(i => i < current.bricks).length;
+  $('#verdict').textContent = !last ? t('testHint') : last.wheel ? t('wheelOff')
+    : `${t(last.pulled === 1 ? 'pulledOne' : 'pulledMany', { n: num(last.pulled) })} ${last.fell ? t('fell', { n: num(last.fell) }) : t('fellNone')} ${t('standing', { up: num(current.bricks - out), bricks: num(current.bricks) })}`;
   $('#again').disabled = !gone;
   $('#show-load').disabled = gone > 0;
   $('#legend').hidden = !loadOn || gone > 0;

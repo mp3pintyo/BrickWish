@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { BRICK_H, readModel, layOut, loose } from './layout.js';
+import { BRICK_H, PIN_Y, readModel, layOut, loose, restingPlane } from './layout.js';
 
 const GAP = 0.035, GRID = 22;
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
@@ -24,14 +24,21 @@ const SHOTS = [
   { az: AZ - 14, el: 18, fill: 0.8, of: 'model' }, // 5 the test
 ];
 
-function brickGeometry(long, short) {
-  const ni = g => (g.index ? g.toNonIndexed() : g);
+const ni = g => (g.index ? g.toNonIndexed() : g);
+const PIN_YAW = { '+x': 0, '-x': Math.PI, '+y': Math.PI / 2, '-y': -Math.PI / 2 };
+
+function brickGeometry(long, short, pin) {
   const body = ni(new RoundedBoxGeometry(long - GAP, BRICK_H - GAP, short - GAP, 2, 0.06));
   const studs = [];
   for (let i = 0; i < long; i++) for (let j = 0; j < short; j++) {
     // a stud: chamfered top, no bottom
     const s = ni(new THREE.LatheGeometry([[0.3, 0], [0.3, 0.16], [0.27, 0.2], [0, 0.2]].map(p => new THREE.Vector2(...p)), 20));
     s.translate(i + 0.5 - long / 2, BRICK_H / 2 - GAP / 2, j + 0.5 - short / 2);
+    studs.push(s);
+  }
+  if (pin) {                                       // the axle stub that carries a wheel
+    const s = ni(new THREE.CylinderGeometry(0.3, 0.3, 1.5, 20).rotateZ(Math.PI / 2));
+    s.translate(1.75 - GAP / 2, PIN_Y - BRICK_H / 2, 0).rotateY(PIN_YAW[pin]);
     studs.push(s);
   }
   const half = (g, v) => {
@@ -43,6 +50,16 @@ function brickGeometry(long, short) {
   half(body, [(long - GAP) / 2, (BRICK_H - GAP) / 2, (short - GAP) / 2]);
   studs.forEach(s => half(s, [99, 99, 99]));
   return mergeGeometries([body, ...studs]);
+}
+
+// A wheel of radius r, its axis along Y and its outer side up; group 0 is the tyre, group 1 the rim.
+function wheelGeometry(r) {
+  const rim = 1.12, lathe = p => ni(new THREE.LatheGeometry(p.map(([a, b]) => new THREE.Vector2(a, b)).reverse(), 56));
+  const half = [[rim - 0.1, 0.72], [rim + 0.08, 0.84], [r - 0.2, 0.85], [r - 0.05, 0.74], [r, 0.58], [r, 0.3], [r - 0.07, 0.27], [r - 0.07, 0.13], [r, 0.1]];
+  return mergeGeometries([
+    lathe([...half, ...half.map(([a, b]) => [a, -b]).reverse(), [rim - 0.1, 0.72]]),
+    lathe([[0, 0.62], [0.3, 0.62], [0.34, 0.95], [0.46, 0.95], [0.5, 0.5], [0.92, 0.62], [1.0, 0.98], [rim, 0.98], [rim, -0.98], [1.0, -0.98], [0.5, -0.3], [0, -0.3]]),
+  ], true);
 }
 
 const VERT_HEAD = /* glsl */`
@@ -115,15 +132,27 @@ export class Stage {
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uCut; varying float vY;')
         .replace('#include <color_fragment>', '#include <color_fragment>\nif (vY < uCut) discard;');
     };
+    this.clip = { value: 0 };                       // wheels are shown up to this height, while the shape turns into bricks
+    this.wheelMaterials = [['#23262a', 0.8, THREE.DoubleSide], ['#c9ced2', 0.35, THREE.FrontSide]].map(([color, roughness, side]) => {
+      const m = new THREE.MeshStandardMaterial({ color, roughness, side });
+      m.onBeforeCompile = s => {
+        s.uniforms.uClip = this.clip;
+        s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vY;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvY = (instanceMatrix * vec4(position, 1.0)).y;');
+        s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uClip; varying float vY;')
+          .replace('#include <color_fragment>', '#include <color_fragment>\nif (vY > uClip) discard;');
+      };
+      return m;
+    });
     this.geometries = new Map();
     this.group = new THREE.Group();
     this.scene.add(this.group);
     this.state = { u: 0, build: 0, load: 0, intro: 1, leave: 0, yaw: 0 };
-    this.fallen = new Map();   // brick index -> body
+    this.fallen = new Map();   // index of the brick or wheel -> body
+    this.tilt = null;          // how a car stands that has lost wheels
     this.gone = new Set();
     this.hover = -1;
     this.region = { x: 0, y: 0, w: 1, h: 1 };
-    this.m4 = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.v = new THREE.Vector3(); this.s = new THREE.Vector3(1, 1, 1);
+    this.m4 = new THREE.Matrix4(); this.pose = new THREE.Matrix4(); this.q2 = new THREE.Quaternion(); this.q = new THREE.Quaternion(); this.v = new THREE.Vector3(); this.s = new THREE.Vector3(1, 1, 1);
   }
 
   filledTexture() {
@@ -146,7 +175,7 @@ export class Stage {
     this.uniforms.uOffset.value.z = GRID / 2 + (model.cy % 1 ? 0.5 : 0);   // texel centres
     const types = new Map();
     for (const b of model.bricks) {
-      const k = `${b.long}x${b.short}`;
+      const k = `${b.long}x${b.short}x${b.pin || ''}`;
       if (!types.has(k)) types.set(k, []);
       types.get(k).push(b);
     }
@@ -154,7 +183,7 @@ export class Stage {
     const c = new THREE.Color();
     this.colors = palette.map(p => new THREE.Color(p[0]));
     for (const [k, list] of types) {
-      if (!this.geometries.has(k)) this.geometries.set(k, brickGeometry(...k.split('x').map(Number)));
+      if (!this.geometries.has(k)) this.geometries.set(k, brickGeometry(list[0].long, list[0].short, list[0].pin));
       const g = this.geometries.get(k).clone();
       const home = new THREE.InstancedBufferAttribute(new Float32Array(list.length * 4), 4);
       const extra = new THREE.InstancedBufferAttribute(new Float32Array(list.length * 2), 2);
@@ -171,6 +200,13 @@ export class Stage {
       mesh.userData.list = list;
       this.group.add(mesh);
     }
+    if (model.wheels.length) {
+      const mesh = this.wheels = new THREE.InstancedMesh(wheelGeometry(model.wheels[0].r), this.wheelMaterials, model.wheels.length);
+      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.frustumCulled = false;
+      mesh.userData.list = model.wheels;
+      this.group.add(mesh);
+    } else this.wheels = null;
     this.addShape(data.mesh, model);
     this.filledKey = null;
     this.placeTable();
@@ -201,7 +237,7 @@ export class Stage {
     if (!this.model) return;
     const { w, h } = this.region;
     const aspect = clamp(w / h * Math.sin(SHOTS[3].el * Math.PI / 180), 0.5, 2.6);
-    const t = this.table = layOut(this.model.bricks, aspect);
+    const t = this.table = layOut(this.model.items, aspect);
     const a = AZ * Math.PI / 180, [sx, , sz] = this.model.size;
     const right = [Math.cos(a), -Math.sin(a)], front = [Math.sin(a), Math.cos(a)];
     const back = Math.hypot(sx, sz) / 2 + 5 + t.d / 2;
@@ -268,11 +304,18 @@ export class Stage {
   }
 
   updateBricks() {
-    const { u, build, intro, leave } = this.state, { bricks, layers, steps } = this.model, N = bricks.length;
-    const sweep = u <= 1 ? mix(layers + 1.5, 0, clamp((u - 0.12) / 0.76)) : mix(0, layers + 1.5, clamp((u - 1.12) / 0.76));
+    const { u, build, intro, leave } = this.state, { bricks, layers, steps, wheels, ride } = this.model, N = bricks.length;
+    const low = -ride / BRICK_H;                    // the ground, in layers
+    const sweep = u <= 1 ? mix(layers + 1.5, low, clamp((u - 0.12) / 0.76)) : mix(low, layers + 1.5, clamp((u - 1.12) / 0.76));
     const spread = u > 2 && u < 4 ? clamp(u - 2) : 0, pos = build * (steps + 1.5);
     this.cut.value = sweep * BRICK_H;
     this.shape.visible = u > 0.02 && u < 1.98 && sweep < layers + 1 && intro >= 1 && leave === 0;
+    // wheels come off first and go on last; the body stands on the table without them
+    const wheelAway = k => u > 2 && u <= 3 ? clamp(spread / 0.4) : u > 3 && u < 5 ? (u >= 4 || build > 0 ? 1 - clamp((pos - (steps - 1) - k * 0.09) / 1.1) : 1) : 0;
+    const lift = this.tilt ? 0 : ride * smooth(clamp((0.7 - wheelAway(0)) / 0.4));
+    this.shape.position.y = lift;
+    this.setPose(lift);
+    this.clip.value = u < 2 ? sweep * BRICK_H + lift : 1e9;
     const yawT = this.table.yaw, key = u >= 3 && u < 5 ? `b${Math.floor(pos)}` : u > 2 && u < 3 ? `s${Math.round(spread * 12)}` : u < 2 ? `l${Math.ceil(sweep)}` : `all${this.gone.size}`;
     this.fill(u >= 3 && u < 5 ? b => b.step < pos - 0.6 : u > 2 && u < 3 ? b => spread < 0.06 + 0.5 * (N - b.i) / N : u < 2 ? b => b.z < sweep : b => !this.gone.has(b.i), key);
 
@@ -284,6 +327,7 @@ export class Stage {
         settled = 0;
       } else {
         let [x, y, z] = b.home, yaw = b.turned ? Math.PI / 2 : 0, size = 1;
+        y += lift;
         // 0 = in the model, 1 = on the table
         let away = 0, building = false;
         if (u > 2 && u <= 3) away = clamp((spread - 0.45 * (N - b.i) / N) / 0.5);
@@ -300,7 +344,7 @@ export class Stage {
           const over = b.fromBelow && building ? -1.1 : 2.4, hover = mix(BRICK_H / 2, y + over, go) + Math.sin(Math.PI * go) * (5 + b.z * 0.25);
           x = mix(k[0], x, go); z = mix(k[1], z, go);
           y = t < 0.8 ? hover : mix(y + over, y, land * land);
-          yaw = mix(yawT, b.turned ? Math.PI / 2 : 0, go);
+          yaw = mix(yawT - (b.pin ? PIN_YAW[b.pin] : 0), b.turned ? Math.PI / 2 : 0, go);
           settled = t > 0.97 ? 1 : 0;
         } else if (u < 2) {
           const p = clamp(sweep - b.z);
@@ -315,14 +359,51 @@ export class Stage {
         if (size === 0) this.m4.copy(HIDDEN);
         else this.m4.compose(this.v.set(x, y, z), this.q.setFromAxisAngle(UP, yaw), this.s.set(size, size, size));
         this.s.set(1, 1, 1);
+        if (this.tilt) this.m4.premultiply(this.pose);
       }
       mesh.setMatrixAt(n, this.m4);
       home.array[n * 4 + 3] = (b.turned ? -1 : 1) * (1 + settled);
       mesh.geometry.attributes.extra.array[n * 2 + 1] = pale;
     }
-    for (const m of this.group.children) if (m.isInstancedMesh) {
+    if (this.wheels) this.updateWheels(wheelAway, lift, u < 2 && sweep <= low + 0.01);
+    for (const m of this.group.children) if (m.isInstancedMesh && m !== this.wheels) {
       m.instanceMatrix.needsUpdate = m.geometry.attributes.home.needsUpdate = m.geometry.attributes.extra.needsUpdate = true;
     }
+  }
+
+  updateWheels(wheelAway, lift, hidden) {
+    const { u, intro, leave } = this.state, c = this.color ??= new THREE.Color();
+    for (const w of this.model.wheels) {
+      const body = this.fallen.get(w.i), on = this.q2.setFromUnitVectors(UP, this.v.set(...w.out));
+      if (body && u > 4) this.m4.compose(body.p, body.q, this.s);
+      else if (hidden) this.m4.copy(HIDDEN);
+      else {
+        let [x, y, z] = w.home, t = 1 - wheelAway(w.k);
+        y += lift;
+        this.q.copy(on);
+        if (t < 1) {                                  // from the table to beside its pin, then onto it
+          const k = this.table.at[w.i], go = smooth(clamp(t / 0.75)), off = 3 * (1 - smooth(clamp((t - 0.75) / 0.25)));
+          x = mix(k[0], x + w.out[0] * off, go); z = mix(k[1], z + w.out[2] * off, go);
+          y = mix(w.half, y, go) + Math.sin(Math.PI * go) * 5;
+          this.q.identity().slerp(on, go);
+        }
+        if (intro < 1) y += (1 - clamp(intro / 0.2)) ** 2 * 16;   // the first to land and the last to leave
+        if (leave > 0) y += clamp(leave * 1.5 - 0.5) ** 2 * 46;
+        this.m4.compose(this.v.set(x, y, z), this.q, intro === 0 ? this.s.set(0, 0, 0) : this.s);
+        this.s.set(1, 1, 1);
+        if (this.tilt) this.m4.premultiply(this.pose);
+      }
+      this.wheels.setMatrixAt(w.k, this.m4);
+      this.wheels.setColorAt(w.k, c.setScalar(w.i === this.hover ? 1.7 : 1));
+    }
+    this.wheels.instanceMatrix.needsUpdate = this.wheels.instanceColor.needsUpdate = true;
+  }
+
+  /** Where the standing part is: raised by its wheels, or leaning where one is missing. */
+  setPose(lift) {
+    const t = this.tilt;
+    if (!t) { this.pose.makeTranslation(0, lift, 0); return; }
+    this.pose.makeRotationFromQuaternion(this.q.setFromUnitVectors(UP, this.v.set(-t.a, 1, -t.b).normalize())).setPosition(0, t.c, 0);
   }
 
   firstOfStep(k) {
@@ -357,17 +438,17 @@ export class Stage {
   }
 
   release(i, kick, spin = 1) {
-    const b = this.model.bricks[i];
+    const b = this.model.items[i];
     this.gone.add(i);
     const r = k => { const s = Math.sin((i + 1) * 127.1 + k * 311.7) * 43758.5453; return (s - Math.floor(s)) * 2 - 1; };
     this.fallen.set(i, {
-      b, p: new THREE.Vector3(...b.home), v: new THREE.Vector3(kick.x + r(1) * 2.4 * spin, kick.y, kick.z + r(2) * 2.4 * spin),
-      q: new THREE.Quaternion().setFromAxisAngle(UP, b.turned ? Math.PI / 2 : 0), w: new THREE.Vector3(r(3), r(4), r(5)).multiplyScalar(3.4 * spin),
+      b, p: new THREE.Vector3(...b.home).applyMatrix4(this.pose), v: new THREE.Vector3(kick.x + r(1) * 2.4 * spin, kick.y, kick.z + r(2) * 2.4 * spin),
+      q: b.out ? new THREE.Quaternion().setFromUnitVectors(UP, new THREE.Vector3(...b.out)) : new THREE.Quaternion().setFromAxisAngle(UP, b.turned ? Math.PI / 2 : 0), w: new THREE.Vector3(r(3), r(4), r(5)).multiplyScalar(3.4 * spin),
       rest: false,
     });
   }
 
-  /** Takes bricks out; everything that hangs on nothing afterwards comes down. Returns how many fell. */
+  /** Takes bricks or wheels out; everything that hangs on nothing afterwards comes down. Returns how many bricks fell. */
   pull(list) {
     for (const i of list) this.takeOut(i, list.length > 1 ? 1 : 0.5);
     const down = loose(this.model, this.gone);
@@ -376,18 +457,22 @@ export class Stage {
       const h = this.model.bricks[j].home;
       this.release(j, new THREE.Vector3(h[0], 0, h[2]).multiplyScalar(0.34).setY(0));
     }
+    for (const w of this.model.wheels) if (this.gone.has(w.carrier) && !this.gone.has(w.i)) this.release(w.i, new THREE.Vector3(...w.out).multiplyScalar(22).setY(7), 0.4);
+    const rest = this.model.wheels.length && this.gone.size ? restingPlane(this.model, this.gone) : null;
+    if (rest) { this.tilt ??= { a: 0, b: 0, c: this.model.ride }; this.tilt.goal = rest; }
     return down.length;
   }
 
   takeOut(i, spin) {
-    const b = this.model.bricks[i], side = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 2);
+    const b = this.model.items[i], side = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 2);
     const dir = new THREE.Vector3(b.home[0], 0, b.home[2]);
+    if (b.out) { this.release(i, dir.set(...b.out).multiplyScalar(22).setY(7), 0.4); return; }   // off its pin
     if (dir.lengthSq() < 1) dir.copy(side).setY(0);
     dir.normalize().add(side.setY(0).normalize()).normalize().multiplyScalar(15);
     this.release(i, dir.setY(5), spin);
   }
 
-  rebuild() { this.fallen.clear(); this.gone.clear(); this.ground = null; }
+  rebuild() { this.fallen.clear(); this.gone.clear(); this.ground = null; this.tilt = null; }
 
   /** Simple falling bodies: gravity, then they come to rest flat on whatever is under them, so that they make a heap.
    *  `ground` holds the height of the heap per stud. Returns false when all is still. */
@@ -395,11 +480,15 @@ export class Stage {
     const G = 90, at = v => clamp(Math.floor(v + G / 2), 0, G - 1), flat = new THREE.Quaternion(), dq = new THREE.Quaternion();
     if (!this.ground) {
       this.ground = new Float32Array(G * G);
-      for (const b of this.model.bricks) if (!this.gone.has(b.i)) this.raise(b.home[0], b.home[2], b.h, b.w, b.home[1] + BRICK_H / 2);
-      for (const o of this.fallen.values()) if (o.down) this.raise(o.p.x, o.p.z, o.b.short, o.b.short, o.y + BRICK_H / 2);
+      for (const b of this.model.bricks) if (!this.gone.has(b.i)) this.raise(b.home[0], b.home[2], b.h, b.w, b.home[1] + BRICK_H / 2 + this.model.ride);
+      for (const o of this.fallen.values()) if (o.down) this.raise(o.p.x, o.p.z, o.b.short, o.b.short, o.y + o.b.half);
     }
     const height = (x, z) => this.ground[at(z) * G + at(x)];
     let moving = false;
+    if (this.tilt) {
+      const t = this.tilt, k = 1 - Math.exp(-9 * dt);
+      for (const key of ['a', 'b', 'c']) { const d = t.goal[key] - t[key]; if (Math.abs(d) > 1e-3) { t[key] += d * k; moving = true; } else t[key] = t.goal[key]; }
+    }
     for (const o of this.fallen.values()) {
       if (o.rest) continue;
       moving = true;
@@ -408,7 +497,7 @@ export class Stage {
         o.p.addScaledVector(o.v, dt);
         o.q.premultiply(dq.setFromAxisAngle(this.v.copy(o.w).normalize(), o.w.length() * dt)).normalize();
         const top = height(o.p.x, o.p.z);
-        if (o.v.y < 0 && o.p.y < top + BRICK_H / 2) {
+        if (o.v.y < 0 && o.p.y < top + o.b.half) {
           // too steep here: slide to the lowest side
           let best = null;
           for (const [dx, dz] of [[3, 0], [-3, 0], [0, 3], [0, -3], [2, 2], [-2, 2], [2, -2], [-2, -2]]) {
@@ -416,12 +505,12 @@ export class Stage {
             if (!best || h < best.h) best = { h, dx, dz };
           }
           if (top - best.h > BRICK_H * 1.6 && (o.slides = (o.slides || 0) + 1) < 9) {
-            o.p.x += best.dx * 0.5; o.p.z += best.dz * 0.5; o.p.y = top + BRICK_H / 2;
+            o.p.x += best.dx * 0.5; o.p.z += best.dz * 0.5; o.p.y = top + o.b.half;
             o.v.set(best.dx * 3, 3, best.dz * 3);
           } else {
-            o.down = true; o.y = top + BRICK_H / 2; o.p.y = o.y; o.t = 0;
+            o.down = true; o.y = top + o.b.half; o.p.y = o.y; o.t = 0;
             const f = this.v.set(1, 0, 0).applyQuaternion(o.q), yaw = Math.atan2(-f.z, f.x), side = Math.abs(Math.cos(yaw)) > 0.7;
-            this.raise(o.p.x, o.p.z, side ? o.b.long : o.b.short, side ? o.b.short : o.b.long, top + BRICK_H);
+            this.raise(o.p.x, o.p.z, side ? o.b.long : o.b.short, side ? o.b.short : o.b.long, top + 2 * o.b.half);
           }
         }
       } else {                                                          // one small bounce, then flat

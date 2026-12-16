@@ -571,6 +571,9 @@ Egy érdeklődő kérése volt. A kód: [wheels.py](src/brickwish/wheels.py).
 - **Közben talált hibák.** Ami az asztalon csak letéve állt, a kerekeken leesett volna: most csak az marad meg, ami a csapos kockákhoz kapcsolódik.
   Ha az egyik oldalon nem látszott kerék, a program a túloldali kereket nézte annak: a kerék most csak a jármű külső oldalán lehet.
 - Kikapcsolható: a felületen a „A járművek valódi kereket kapnak” beállítással, parancssorban a `--no-wheels` kapcsolóval.
+- **A bemutató oldalon is.** Az ottani piros autó újraépült: 195 kocka, 4 kerék (37×14), 52 lépés, stabil. Az oldal saját 3D nézete megtanulta
+  a kerekeket: a térbeli formából átalakulnak, ott fekszenek a kiterített elemek között, és az utolsó lépésben kerülnek fel. A próbánál le is
+  húzhatók, ilyenkor az autó a súlypontja szerint megdől.
 
 ## Kiértékelés és tanítás
 

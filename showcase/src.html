@@ -329,6 +329,7 @@ const fixes = [
   ['Kód a háttérben', 'az egyik könyvtár magától töltött le és futtatott kódot a Hugging Face-ről. Ezt letiltottuk, és teszt őrzi.'],
   ['Levágott oldalak a nyomtatott útmutatóban', 'képernyőn az oldal megnyúlt, papíron viszont lemaradt az alsó két lépés képe és az oldalszám. A képek most a maradék helyhez igazodnak, így minden oldal elfér egy A4-es lapon.'],
   ['Kicsavarodó kerekek', 'a nehéz tűzoltóautó alatt a kerék kifelé feszítette a csapos kockát, és a kötés a határára ért. Most minden tengely fölött egy keresztbe tett, hosszú kocka fogja le.'],
+  ['Álló bemutató oldal a régebbi Firefoxban', 'az oldal egy sorral korábban kezdte betölteni a programját, mint az útmutatót ahhoz, hol van a 3D motor. Chrome-ban és Firefox 162-ben ez nem számít, a régebbi Firefox viszont álló képet mutatott. A két sor helyet cserélt.'],
 ];
 document.getElementById('steps').innerHTML = steps.map(([t, p, k, hot]) =>
   `<li class="${hot ? 'hot' : ''}"><h3>${esc(t)}</h3><span class="k">${esc(k)}</span><p>${esc(p)}</p></li>`).join('');

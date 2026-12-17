@@ -4,6 +4,7 @@
 
 <p align="center">
   Type a wish in any language and get a stable, coloured brick model with a step-by-step building guide.<br>
+  It uses only official LEGO parts, in colours they were really made in.<br>
   Everything runs on your own graphics card.
 </p>
 
@@ -47,12 +48,16 @@
 
 ![Six requests with the picture the program drew and the brick model it built](assets/examples.webp)
 
-These are unedited results. The Hungarian requests mean "white house with a red roof", "snowman", "sailboat" and
-"brown table with yellow legs". In a test with 24 requests every model was physically stable on the first attempt.
+These are unedited results. The Hungarian requests mean "white house with a red roof", "snowman" and "sailboat", the German one
+"a red car". All eleven models on the
+[project page](https://mp3pintyo.github.io/BrickWish/) were physically stable on the first attempt.
+
+Every part exists, and exists in the colour it is used in: bricks, plates where the shape needs them, rows of slopes on a roof, windows
+with glass. The parts list can be saved as a wanted list for [BrickLink](https://www.bricklink.com).
 
 Vehicles drive on real wheels:
 
-![A police car, a school bus, a pickup truck and a van, each standing on four standard wheels with tyres](assets/wheels.webp)
+![A pickup truck, a school bus, a police car and a van, each standing on four standard wheels with tyres](assets/wheels.webp)
 
 The wheels are ordinary parts without any Technic: they are pushed onto the pin of a 2 × 2 brick
 ([6232](https://www.bricklink.com/v2/catalog/catalogitem.page?P=6232)) and turn freely. If no clear pairs of wheels can be found on
@@ -63,7 +68,8 @@ the model, as on a tractor with large and small wheels, they are built from bric
 1. **Understand.** Qwen3.5-9B (4-bit) translates the request to English and describes a compact, buildable version of the object.
 2. **Draw.** MOSS-Image draws it as a brick model in front of a plain background, which is then cut away.
 3. **Turn into 3D.** TRELLIS.2 turns the picture into a coloured 3D model.
-4. **Build.** The 3D model is divided into standard bricks in real brick colours, on a 20 × 20 × 20 stud grid. Eyes, buttons and other small details get a brick of their own.
+4. **Build.** The 3D model is divided into official parts, at most 20 studs long, wide and high. Sloping planes become roofs made of slopes, and
+   glass becomes windows. Eyes, buttons and other small details get a part of their own.
 5. **Check.** A physics model solved with HiGHS confirms that the structure holds together and stands up, and that a vehicle also holds while it stands on its wheels.
 
 The picture and 3D steps are written in plain PyTorch inside this project. You need no ComfyUI, no compiled extensions and
@@ -80,8 +86,10 @@ them. Requests can be in any language.
 ![The cover and two pages of the printable building guide](assets/guide.webp)
 
 The building guide can be printed or saved as a PDF. It orders the bricks so that every step can really be built, and
-warns you when a part has to be held for a moment. Models can also be exported as LDraw files, already divided into steps,
-for [Stud.io](https://www.bricklink.com/v3/studio/download.page), LeoCAD or LPub3D.
+warns you when a part has to be held for a moment.
+
+Two more files can be saved: a wanted list to paste into BrickLink (Want, then Upload), and an LDraw file, already divided into steps, for
+[Stud.io](https://www.bricklink.com/v3/studio/download.page), LeoCAD or LPub3D.
 
 ## Install
 
@@ -95,7 +103,7 @@ uv sync
 uv run brickwish
 ```
 
-Then open <http://127.0.0.1:7860>. The first request downloads the models from Hugging Face. After that, a model takes 65 to
+Then open <http://127.0.0.1:7860>. The first request downloads the models from Hugging Face. After that, a model takes 60 to
 100 seconds on an RTX 3090, and the first one after a start a little longer.
 
 Nothing stays on the graphics card between requests. Whatever else is still loaded is dropped after 10 idle minutes;
@@ -106,6 +114,7 @@ change this with `--idle-minutes 30`, or turn it off with `--idle-minutes 0`.
 ```
 uv run brickwish-build "a white house with a red roof" --out house        # text to bricks
 uv run python -m brickwish.mesh_to_bricks model.glb --out model.json      # any 3D model to bricks
+uv run python -m brickwish.bricklink house.json                           # its parts as a wanted list for BrickLink
 ```
 
 With `--no-wheels`, `brickwish-build` makes the wheels of vehicles from bricks.
@@ -129,6 +138,7 @@ Measurements and the lessons learned are in the [development log](FEJLESZTESEK.m
 
 - The longest side is 20 studs, so whiskers, spokes and other thin parts disappear.
 - It builds one object at a time, not a scene.
+- The wanted list asks for parts that were made, but not all of them are on sale at any moment.
 - All wheels of a vehicle are the same size, and they do not steer. Trains, tractors and bicycles keep wheels made of bricks.
 - Rare words can be mistranslated. The interface shows the picture and the English wording, so you can spot it and rephrase.
 

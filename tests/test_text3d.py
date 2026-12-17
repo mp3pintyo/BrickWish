@@ -134,14 +134,14 @@ RED, WHITE, GREEN = (0.8, 0.1, 0.05), (0.95, 0.95, 0.95), (0.1, 0.5, 0.2)
 
 
 def extent(result):
-    b = np.array([r[:5] for r in result['bricks']])
-    return (b[:, 2] + b[:, 0]).max() - b[:, 2].min(), (b[:, 3] + b[:, 1]).max() - b[:, 3].min(), b[:, 4].max() + 1
+    b = np.array([r[:6] for r in result['bricks']])
+    return (b[:, 2] + b[:, 0]).max() - b[:, 2].min(), (b[:, 3] + b[:, 1]).max() - b[:, 3].min(), (b[:, 4] + b[:, 5]).max()
 
 
 def test_bricks_are_higher_than_a_stud_is_wide():
     r = m2b.mesh_to_bricks(box((0, 0, 0), (1, 1, 1), RED), size=12)
-    assert extent(r) == (12, 12, 10)  # a cube: 12 studs = 10 bricks of 1.2
-    assert r['stable'] and {b[5] for b in r['bricks']} == {'red'}
+    assert extent(r) == (12, 12, 30)  # a cube: 12 studs of 8 mm = 30 plates of 3.2 mm
+    assert r['stable'] and {b[-1] for b in r['bricks']} == {'red'}
 
 
 def test_a_turned_object_is_aligned_with_the_studs():
@@ -153,21 +153,21 @@ def test_a_turned_object_is_aligned_with_the_studs():
 
 def test_brown_is_not_orange():
     r = m2b.mesh_to_bricks(box((0, 0, 0), (1, 1, 1), (0.63, 0.38, 0.18)), size=8)  # fur
-    assert {b[5] for b in r['bricks']} == {'dark_orange'}
+    assert {b[-1] for b in r['bricks']} == {'dark_orange'}
     assert model_key('dark_orange') == 'brown' and len(MODEL_KEYS) == 19
 
 
 def test_colours_of_the_inner_shell_do_not_count():
     inner = 1 / 128
     mesh = join(box((0, 0, 0), (1, 1, 1), RED), box((inner,) * 3, (1 - inner,) * 3, GREEN))
-    assert {b[5] for b in m2b.mesh_to_bricks(mesh, size=10)['bricks']} == {'red'}
+    assert {b[-1] for b in m2b.mesh_to_bricks(mesh, size=10)['bricks']} == {'red'}
 
 
 @pytest.mark.parametrize('size', [0.07, 0.045])  # about one brick, half a brick wide
 def test_small_dark_eyes_survive_the_colour_vote(size):
     eyes = [box((x, -0.004, 0.6), (x + size, 0.01, 0.6 + size), (0.02, 0.02, 0.02)) for x in (0.26, 0.66)]
     mesh = join(box((0, 0, 0), (1, 1, 1), (0.95, 0.8, 0.1)), *eyes)
-    colours = [b[5] for b in m2b.mesh_to_bricks(mesh, size=12)['bricks']]
+    colours = [b[-1] for b in m2b.mesh_to_bricks(mesh, size=12)['bricks']]
     assert 'black' in colours and colours.count('yellow') > len(colours) / 2
 
 
@@ -274,3 +274,15 @@ def test_a_failed_request_leaves_nothing_loaded(monkeypatch):
 
     assert 'event: error' in asyncio.run(read())
     assert alive[0]() is None
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason='loads to the GPU')
+def test_weights_are_loaded_bit_for_bit(tmp_path, monkeypatch):
+    from safetensors.torch import save_file
+    from brickwish.text3d import weights
+    monkeypatch.setattr(weights, 'CHUNK', 1000)  # many chunks, also ones that end inside a number
+    tensors = dict(a=torch.randn(37, 11), b=torch.randn(301).to(torch.bfloat16), c=torch.arange(5, dtype=torch.uint8), d=torch.tensor(2.5))
+    save_file(tensors, tmp_path / 'x.safetensors')
+    loaded = weights.load_file(tmp_path / 'x.safetensors')
+    assert loaded.keys() == tensors.keys()
+    assert all(loaded[k].dtype == v.dtype and torch.equal(loaded[k].cpu(), v) for k, v in tensors.items())

@@ -22,6 +22,9 @@ class Brick:
     x: int
     y: int
     z: int
+    # only in a PlateStructure, where z and the height t count plates (see .plate_structure and .parts)
+    t: int = 1
+    shape: str | None = None
 
     @property
     def brick_id(self) -> int:

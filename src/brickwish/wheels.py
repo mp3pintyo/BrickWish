@@ -13,15 +13,18 @@ does not find at least two clear pairs, the vehicle stays what it was, with whee
 pins, at the height the tyres give it; its lowest layer is the one with the pins (z = 0). A wheel pushes its brick up from
 outside, so every pin brick is gripped by a long brick laid across the vehicle on top of it.
 
-A wheel is a dict: `x`, `y` (the point, in studs, where the pin leaves the brick), `z` (layer of that brick), `dir` (where
+A wheel is a dict: `x`, `y` (the point, in studs, where the pin leaves the brick), `z` (its height in plates), `dir` (where
 the pin points: '+x', '-x', '+y', '-y') and `tyre` (a key of TYRES).
 """
 import numpy as np
 from scipy import ndimage
 
-from brickwish.data.colors import KEYS, NONE, color_distance
+from brickwish.data.colors import KEYS
+from brickwish.data.parts import existing_color
+from brickwish.layout import even_undersides
 
-STUD, BRICK = 8.0, 9.6      # mm
+STUD, PLATE = 8.0, 3.2      # mm
+LAYERS = 3                  # plates in the height of a brick
 PIN_HEIGHT = 5.6            # mm from the bottom of the brick to the middle of the pin (LDraw 6232.dat)
 WHEEL_DEPTH = 2             # studs from the brick to the outer end of the wheel
 ARCH = 1.0                  # mm kept free around a tyre
@@ -31,9 +34,6 @@ TYRES = {'24x14': dict(diameter=24.0, part='89201.dat'),
          '37x14': dict(diameter=37.0, part='35578.dat')}
 RIM_PART = '55981.dat'
 RIM_COLOR = 'light_gray'
-# colours of our palette in which the brick with the pin was made (BrickLink); any other body gets the most similar one
-PIN_BRICK_COLORS = ('black', 'blue', 'dark_gray', 'green', 'light_gray', 'lime', 'medium_nougat', 'red', 'brown', 'tan',
-                    'white', 'yellow')
 DARK = [KEYS.index(k) for k in ('black', 'dark_gray')]
 GREY = DARK + [KEYS.index('light_gray')]
 
@@ -45,7 +45,7 @@ _ROT_WHEEL = {'x': '0 0 1 0 1 0 -1 0 0', 'y': '1 0 0 0 1 0 0 0 1'}
 def _discs(dark: np.ndarray) -> list[dict] | None:
     """Wheels on the low-y side: dark patches of a round shape that stand on the ground. None: fewer than two, or no clear
     ones. The patch is looked at through 1, 2... cells of depth, since wheels may stand out from the body or be flush."""
-    on_ground = np.flatnonzero(dark[:, :, :2].any((0, 2)))
+    on_ground = np.flatnonzero(dark[:, :, :2 * LAYERS].any((0, 2)))
     if len(on_ground) == 0:
         return None
     outer = int(on_ground[0])
@@ -56,10 +56,10 @@ def _discs(dark: np.ndarray) -> list[dict] | None:
         discs = []
         for k in range(1, n + 1):
             xs, zs = np.nonzero(lab == k)
-            if zs.min() > 0 or len(xs) < 3:
+            if zs.min() >= LAYERS or len(xs) < 3 * LAYERS:
                 continue
             # in mm; half a cell less, because a voxel counts as soon as it is touched
-            wide, high = (np.ptp(xs) + 0.5) * STUD, (np.ptp(zs) + 0.5) * BRICK
+            wide, high = (np.ptp(xs) + 0.5) * STUD, (np.ptp(zs) + 0.5) * PLATE
             full = len(xs) / ((np.ptp(xs) + 1) * (np.ptp(zs) + 1))
             if not (12 <= wide <= 80 and 0.5 <= high / wide <= 1.9 and full >= 0.6):
                 discs = None  # a bumper or a dark body is part of it
@@ -101,11 +101,9 @@ def _beams(width: int) -> list[tuple[int, int, int, int]]:
     return [(2, length, 0, 0), (2, length, 0, width - length)]
 
 
-def _pin_brick_color(color: int) -> int:
-    if color >= len(KEYS) or KEYS[color] in PIN_BRICK_COLORS:
-        return color
-    distance = color_distance(color)
-    return min((KEYS.index(k) for k in PIN_BRICK_COLORS), key=lambda i: distance[i])
+def _existing(color: int, kind: str, h: int, w: int) -> int:
+    """The most similar colour in which the part was made."""
+    return KEYS.index(existing_color(KEYS[color], kind, h, w, LAYERS)) if color < len(KEYS) else color
 
 
 def _fit(occ: np.ndarray, color: np.ndarray):
@@ -121,7 +119,7 @@ def _fit(occ: np.ndarray, color: np.ndarray):
             side = slice(None, None, -1 if flip else 1)
             block = (slice(x0, x1), slice(disc['outer'], disc['outer'] + 4), slice(0, z1))
             body[:, side][block] &= ~np.isin(color[:, side][block], DARK)
-            around = (slice(max(0, x0 - 1), x1 + 1), slice(disc['outer'], disc['outer'] + 5), slice(0, z1 + 1))
+            around = (slice(max(0, x0 - 1), x1 + 1), slice(disc['outer'], disc['outer'] + 5), slice(0, z1 + LAYERS))
             left[:, side][around] = True
     area = body.sum((0, 1))
     if not area.any():
@@ -137,6 +135,7 @@ def _fit(occ: np.ndarray, color: np.ndarray):
     body, color = body[:, :, bottom:], color[:, :, bottom:]
     pad = np.zeros((*body.shape[:2], bottom), bool)
     body, color = np.concatenate([body, pad], 2), np.concatenate([color, np.zeros(pad.shape, int)], 2)
+    body, color = even_undersides(body, color)
 
     # sides of the body between the wheels: the outer ends of the wheels stay where they were in the picture
     low = min(a['outer'] for a, _ in pairs) + WHEEL_DEPTH
@@ -160,26 +159,26 @@ def _fit(occ: np.ndarray, color: np.ndarray):
     fixed, wheels = [], []
     for c in centers:
         dx = np.maximum(0, np.maximum(ix * STUD - c * STUD, c * STUD - (ix + 1) * STUD))
-        dz = np.maximum(0, np.maximum(iz * BRICK - PIN_HEIGHT, PIN_HEIGHT - (iz + 1) * BRICK))
+        dz = np.maximum(0, np.maximum(iz * PLATE - PIN_HEIGHT, PIN_HEIGHT - (iz + 1) * PLATE))
         arch = np.hypot(dx[:, None], dz[None, :]) < reach
         for ys in (slice(0, low), slice(high, size)):
             body[:, ys] &= ~arch[:, None, :]
         for h, w, dx, dy in _beams(high - low):
             x, y = c - 1 + dx, low + dy
-            body[x:x + h, y:y + w, 1] = True
-            ends = color[x:x + h, [y, y + w - 1], 1]  # what is seen of it
-            fixed.append((h, w, x, y, 1, int(np.bincount(ends.ravel()).argmax())))
+            body[x:x + h, y:y + w, LAYERS:2 * LAYERS] = True
+            ends = color[x:x + h, [y, y + w - 1], LAYERS]  # what is seen of it
+            fixed.append((h, w, x, y, LAYERS, LAYERS, None, _existing(int(np.bincount(ends.ravel()).argmax()), 'brick', min(h, w), max(h, w))))
         for y, edge, direction in ((low, low, '-y'), (high - 2, high, '+y')):
-            cells = (slice(c - 1, c + 1), slice(y, y + 2), 0)
+            cells = (slice(c - 1, c + 1), slice(y, y + 2), slice(0, LAYERS))
             body[cells] = True
-            fixed.append((2, 2, c - 1, y, 0, _pin_brick_color(int(np.bincount(color[cells].ravel()).argmax()))))
+            fixed.append((2, 2, c - 1, y, 0, LAYERS, 'pin' + direction, _existing(int(np.bincount(color[cells].ravel()).argmax()), 'pin', 2, 2)))
             wheels.append(dict(x=c, y=edge, z=0, dir=direction, tyre=tyre))
     return body, np.where(body, color, -1), fixed, wheels
 
 
 def fit_wheels(occ: np.ndarray, color: np.ndarray):
-    """(occ, color) of a vehicle -> the same for the body alone, the bricks that carry the wheels [(h, w, x, y, z, color
-    index)], those with the pins at z = 0, and the wheels. None: no clear wheels."""
+    """(occ, color) of a vehicle -> the same for the body alone, the parts that carry the wheels (as in
+    brickwish.layout), those with the pins at z = 0, and the wheels. None: no clear wheels."""
     long, wide = np.ptp(np.nonzero(occ)[0]), np.ptp(np.nonzero(occ)[1])
     long_x = long >= wide
     # from the front, the tyres look like wheels too; only a vehicle about as wide as it is long is tried both ways
@@ -190,7 +189,7 @@ def fit_wheels(occ: np.ndarray, color: np.ndarray):
         if along_x:
             return r
         body, color, fixed, wheels = r
-        return (body.transpose(1, 0, 2), color.transpose(1, 0, 2), [(w, h, y, x, z, c) for h, w, x, y, z, c in fixed],
+        return (body.transpose(1, 0, 2), color.transpose(1, 0, 2), [(w, h, y, x, z, t, shape and shape[:-1] + 'x', c) for h, w, x, y, z, t, shape, c in fixed],
                 [dict(w, x=w['y'], y=w['x'], dir=w['dir'][0] + 'x') for w in wheels])
     return None
 
@@ -203,29 +202,23 @@ def _corner(wheel: dict) -> tuple[int, int]:
 
 
 def pin_bricks(structure, wheels: list[dict] | None) -> dict[int, dict]:
-    """Index of the brick that carries each wheel. Raises ValueError if a wheel has no 2x2 brick in its place."""
-    where = {(b.x, b.y, b.z): i for i, b in enumerate(structure.bricks) if b.h == b.w == 2}
+    """Index of the brick that carries each wheel. Raises ValueError if a wheel has no brick with a pin in its place."""
+    where = {(b.x, b.y, b.z, b.shape): i for i, b in enumerate(structure.bricks)}
     try:
-        return {where[(*_corner(w), w['z'])]: w for w in wheels or []}
+        return {where[(*_corner(w), w['z'], 'pin' + w['dir'])]: w for w in wheels or []}
     except KeyError:
         raise ValueError('a wheel without its brick') from None
 
 
 def supports(structure, wheels: list[dict]) -> dict[int, list[tuple[float, float]]]:
-    """Where the ground carries a structure that stands on its wheels, for `BrickStructure.stability_scores`: under the
+    """Where the ground carries a structure that stands on its wheels, for `PlateStructure.scores`: under the
     middle of every tyre, one stud away from the brick."""
     return {i: [(w['x'] + _STEP[w['dir']][0], w['y'] + _STEP[w['dir']][1])] for i, w in pin_bricks(structure, wheels).items()}
-
-
-def pin_shapes(structure, wheels: list[dict] | None) -> list[str | None]:
-    """'pin+x', ... for the bricks with a wheel, None for the others (see brickwish.detailing)."""
-    carrier = pin_bricks(structure, wheels)
-    return ['pin' + carrier[i]['dir'] if i in carrier else None for i in range(len(structure.bricks))]
 
 
 def ldr_wheel(wheel: dict) -> str:
     """LDraw lines of the wheel and its tyre."""
     from brickwish.data.colors import LDRAW_CODE
     dx, dy = _STEP[wheel['dir']]
-    place = f"{(wheel['x'] + dx) * 20} {wheel['z'] * -24 + 10} {(wheel['y'] + dy) * 20} {_ROT_WHEEL[wheel['dir'][1]]}"
+    place = f"{(wheel['x'] + dx) * 20} {wheel['z'] * -8 + 10} {(wheel['y'] + dy) * 20} {_ROT_WHEEL[wheel['dir'][1]]}"
     return f"1 {LDRAW_CODE[RIM_COLOR]} {place} {RIM_PART}\n1 0 {place} {TYRES[wheel['tyre']]['part']}\n"

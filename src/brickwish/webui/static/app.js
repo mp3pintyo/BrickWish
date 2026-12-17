@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
 import { RoundedBoxGeometry } from 'three/addons/RoundedBoxGeometry.js';
-import { brickGeometry as partGeometry, partIcon, partLabel, rideHeight, shapeKind, wheelCenter, wheelGeometry, wheelIcon,
-         wheelLabel, BRICK_H, RIM_COLOR, TYRE_COLOR } from './shapes.js';
+import { brickMesh, partIcon, partKey, partLabel, rideHeight, wheelCenter, wheelGeometry, wheelIcon, wheelLabel, RIM_COLOR, TYRE_COLOR,
+         solid } from './shapes.js';
 import { lang, onLanguage, t } from './i18n.js';
 
 const WORLD = 20;
@@ -57,15 +57,11 @@ const group = new THREE.Group();
 group.scale.z = -1;       // brick y points away from the viewer; without this every model would be mirrored
 scene.add(group);
 let meshes = [];          // index = brick index
-let bricks = [];          // [h, w, x, y, z(, colour hex)]
+let bricks = [];          // [h, w, x, y, z, colour or null, t], heights in plates (see shapes.js)
 let scores = [];
-let shapes = [];          // per brick: null | 'round' | 'slope±x|y' | 'inv±x|y' | 'pin±x|y' (brickwish/detailing.py)
+let shapes = [];          // per brick: null | 'round' | 'slope±x|y' | 'window±x|y'... (brickwish/data/parts.py)
 let wheels = [];          // {x, y, z, dir, tyre} (brickwish/wheels.py); a model with wheels stands on them
 let wheelMeshes = [];
-// Slopes and round bricks where they fit; off: rectangular bricks only, as the model generated them
-let detail = localStorage.getItem('brickwish-detail') !== 'off';
-const isPin = shape => Boolean(shape && shape.startsWith('pin'));   // a part of its own, not a detail
-const shapeOf = i => ((detail || isPin(shapes[i])) && shapes[i]) || null;
 let colorMode = 'layers';
 const anims = [];
 
@@ -73,7 +69,7 @@ const hasColors = () => bricks.some(b => b[5]);
 
 function brickColor(i) {
   const [, , , , z, c] = bricks[i];
-  if (colorMode === 'model') return new THREE.Color(c || '#f2b705');
+  if (colorMode === 'model') return new THREE.Color(solid(c) || '#f2b705');
   if (colorMode === 'mono') return new THREE.Color('#f2b705');
   if (colorMode === 'stability' && scores.length) {
     const s = scores[i];
@@ -83,24 +79,22 @@ function brickColor(i) {
   return new THREE.Color(LAYER_COLORS[z % LAYER_COLORS.length]);
 }
 
-function addBrick(b, animate = true) {
-  const [h, w, x, y, z] = b;
+function addBrick(b, shape = null, animate = true) {
   bricks.push(b);
-  const mat = new THREE.MeshStandardMaterial({ roughness: 0.42, metalness: 0.0, transparent: true });
-  const mesh = new THREE.Mesh(partGeometry(h, w, shapeOf(bricks.length - 1)).mesh, mat);
-  const target = new THREE.Vector3(x + h / 2 - WORLD / 2, z * BRICK_H + BRICK_H / 2, y + w / 2 - WORLD / 2);
-  mesh.castShadow = mesh.receiveShadow = true;
-  mesh.userData.target = target;
-  mat.color = brickColor(bricks.length - 1);
+  shapes.push(shape);
+  const mesh = brickMesh(b, shape);
+  mesh.position.x -= WORLD / 2;
+  mesh.position.z -= WORLD / 2;
+  mesh.userData.target = mesh.position.clone();
+  mesh.material.color = brickColor(bricks.length - 1);
   group.add(mesh);
   meshes.push(mesh);
   if (animate && !REDUCED_MOTION) {
-    mesh.position.copy(target).add(new THREE.Vector3(0, 3, 0));
-    mat.opacity = 0;
+    mesh.position.y += 3;
+    mesh.userData.opacity = mesh.material.opacity;
+    mesh.material.transparent = true;
+    mesh.material.opacity = 0;
     anims.push({ mesh, t0: performance.now(), dur: 220 });
-  } else {
-    mesh.position.copy(target);
-    mat.opacity = 1;
   }
 }
 
@@ -108,9 +102,20 @@ function truncate(keep) {
   for (const m of meshes.slice(keep)) group.remove(m);
   meshes = meshes.slice(0, keep);
   bricks = bricks.slice(0, keep);
+  shapes = shapes.slice(0, keep);
 }
 
-function clearModel() { truncate(0); scores = []; shapes = []; setWheels([]); }
+function clearModel() { truncate(0); scores = []; setWheels([]); }
+
+// a finished model: {bricks, shapes, wheels, scores}
+function showModel(m) {
+  m.bricks.forEach((b, i) => addBrick(b, m.shapes[i], false));
+  scores = m.scores || [];
+  setWheels(m.wheels || []);
+  syncColorButton();
+  recolor();
+  frameModel();
+}
 
 const TYRE = new THREE.MeshStandardMaterial({ color: TYRE_COLOR, roughness: 0.85 });
 const RIM = new THREE.MeshStandardMaterial({ color: RIM_COLOR, roughness: 0.4 });
@@ -135,36 +140,6 @@ function showWheels(on) {
   wheelMeshes.forEach(m => { m.visible = on; });
   group.position.y = on && wheels.length ? rideHeight(wheels) + 0.17 : 0;
   group.updateMatrixWorld(true);
-}
-
-// rebuilds the meshes with the current shapes (detail toggle, shapes arriving later)
-function rebuildMeshes() {
-  const keep = bricks;
-  truncate(0);
-  keep.forEach(b => addBrick(b, false));
-  recolor();
-}
-
-const detailBtn = document.getElementById('detail');
-function syncDetailButton() {
-  detailBtn.setAttribute('aria-pressed', String(detail));
-  document.getElementById('detail-tools').hidden = !shapes.some(s => s && !isPin(s));
-}
-detailBtn.addEventListener('click', () => {
-  detail = !detail;
-  localStorage.setItem('brickwish-detail', detail ? 'on' : 'off');
-  syncDetailButton();
-  rebuildMeshes();
-});
-
-async function ensureShapes(model) {
-  if (model.shapes) { shapes = model.shapes; return; }
-  try {
-    const r = await fetch('/api/detail', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                                            body: JSON.stringify({ txt: model.txt, wheels: model.wheels || [] }) });
-    if (r.ok) model.shapes = (await r.json()).shapes;
-  } catch { /* older server: plain bricks */ }
-  if (model === current) { shapes = model.shapes || []; syncDetailButton(); rebuildMeshes(); }
 }
 
 function setColorMode(mode) {
@@ -227,8 +202,10 @@ renderer.setAnimationLoop(now => {
     const t = Math.min(1, (now - a.t0) / a.dur);
     const e = 1 - Math.pow(1 - t, 3);
     a.mesh.position.y = a.mesh.userData.target.y + 3 * (1 - e);
-    a.mesh.material.opacity = e;
-    if (t >= 1) anims.splice(k, 1);
+    a.mesh.material.opacity = e * a.mesh.userData.opacity;
+    if (t < 1) continue;
+    a.mesh.material.transparent = a.mesh.userData.opacity < 1;
+    anims.splice(k, 1);
   }
   controls.update();
   renderer.render(scene, camera);
@@ -242,8 +219,12 @@ let steps = [];           // [{bricks: [i...], z, from_below: [i...], stable}], 
 let stepOf = [];          // brick index -> step index
 let showAll = true;
 let guide = null;         // last /api/instructions answer
+let planning = null;      // aborts the requests of the model shown before: a browser has only a few connections to one server
 
 async function setupSteps() {
+  planning?.abort();
+  planning = new AbortController();
+  const { signal } = planning;
   steps = []; stepOf = []; guide = null;
   stepsBox.hidden = true;
   document.getElementById('guide-btn').hidden = true;   // until this model's guide is ready
@@ -251,8 +232,8 @@ async function setupSteps() {
   const model = current;
   const plan = async check => {
     const r = await fetch('/api/instructions', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ txt: model.txt, wheels, check, colors: hasColors() ? bricks.map(b => b[5] || null) : null }) });
+      method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ txt: model.txt, wheels, check, colors: bricks.map(b => b[5]) }) });
     if (!r.ok) throw new Error(r.status);
     return r.json();
   };
@@ -262,6 +243,7 @@ async function setupSteps() {
     guide = d;
     steps = d.steps;
   } catch {
+    if (model !== current) return;
     // server without the endpoint: fall back to one step per layer
     const layers = [...new Set(bricks.map(b => b[4]))].sort((a, b) => a - b);
     steps = layers.map(z => ({ bricks: bricks.map((b, i) => i).filter(i => bricks[i][4] === z), z, from_below: [],
@@ -295,12 +277,11 @@ function setStep(k, all = false) {
     m.visible = all || s <= k - 1;
     // Earlier steps stay solid but fade towards the plate colour, so the new bricks stand out
     m.material.color = all || s === k - 1 ? brickColor(i) : brickColor(i).lerp(faded, 0.72);
-    m.material.opacity = 1;
   });
   showWheels(all || Boolean(st.wheels));
   const notes = [];
   if (!all) {
-    notes.push(st.wheels ? t('putWheels') : t('layer', { n: st.z + 1 }));
+    if (st.wheels) notes.push(t('putWheels'));
     if (st.from_below.length)
       notes.push(st.from_below.length === st.bricks.length ? t('belowAll')
                  : t('belowSome', { n: st.from_below.length }));
@@ -316,8 +297,7 @@ function setStep(k, all = false) {
 function partCounts(indices) {
   const counts = new Map();
   for (const i of indices) {
-    const [h, w, , , , c] = bricks[i];
-    const key = `${Math.min(h, w)}x${Math.max(h, w)}|${shapeKind(shapeOf(i))}|${c || ''}`;
+    const key = `${partKey(bricks[i], shapes[i])}|${bricks[i][5] || ''}`;
     counts.set(key, (counts.get(key) || 0) + 1);
   }
   return [...counts].sort((a, b) => b[1] - a[1]);
@@ -327,10 +307,8 @@ function renderParts(indices, withWheels) {
   const list = document.getElementById('parts');
   list.setAttribute('aria-label', t(indices ? 'partsStep' : 'partsAll'));
   list.innerHTML = partCounts(indices ?? bricks.map((b, i) => i)).map(([k, n]) => {
-    const [dims, kind, c] = k.split('|');
-    const [a, b] = dims.split('x').map(Number);
-    const label = partLabel(a, b, kind);
-    return `<li title="${label}">${partIcon(a, b, c || undefined, kind)}<span class="qty">${n}</span><span>${label}</span></li>`;
+    const [size, kind, c] = k.split('|'), part = `${size}|${kind}`, label = partLabel(part);
+    return `<li title="${label}">${partIcon(part, c || undefined)}<span class="qty">${n}</span><span>${label}</span></li>`;
   }).join('') + (withWheels.length ? `<li title="${wheelLabel(withWheels[0].tyre)}">${wheelIcon(withWheels[0].tyre)}<span class="qty">${withWheels.length}</span>`
                                     + `<span>${wheelLabel(withWheels[0].tyre)}</span></li>` : '');
 }
@@ -487,16 +465,8 @@ form.addEventListener('submit', e => {
   es.addEventListener('done', ev => {
     const d = JSON.parse(ev.data);
     clearModel();
-    d.bricks.forEach(b => addBrick(b, false));
-    scores = d.scores;
     current = { ...d, prompt };
-    shapes = d.shapes || [];
-    setWheels(d.wheels || []);
-    rebuildMeshes();
-    syncDetailButton();
-    syncColorButton();
-    recolor();
-    frameModel();
+    showModel(current);
     setupSteps();
     showStats({ n: d.bricks.length, time: d.time, regen: d.n_regenerations, stable: d.stable });
     setStatus(d.stable ? 'done' : 'doneUnstable', { n: d.n_candidates });
@@ -529,17 +499,32 @@ document.querySelectorAll('[data-export]').forEach(b => b.addEventListener('clic
   if (!current) return;
   const name = slug(current.prompt);
   // with instructions: one STEP per instruction step (opens step by step in LPub3D, Stud.io, LeoCAD)
-  const ldr = (src) => (detail ? src.ldr : src.ldr_plain) || src.ldr;
   if (b.dataset.export === 'ldr') download(name + '.ldr', `0 ${current.prompt}\n0 Name: ${name}.ldr\n0 Author: BrickWish\n`
-                                                         + ldr(guide || current), 'text/plain');
+                                                         + (guide || current).ldr, 'text/plain');
   if (b.dataset.export === 'txt') download(name + '.txt', current.txt, 'text/plain');
   if (b.dataset.export === 'png') { camera.clearViewOffset(); renderer.render(scene, camera); download(name + '.png', canvas.toDataURL('image/png')); resize(); }
 }));
 
+// the shopping list: BrickLink -> Want -> Upload, "Upload BrickLink XML format"
+document.getElementById('wanted-btn').addEventListener('click', async () => {
+  if (!current) return;
+  const name = slug(current.prompt);
+  try {
+    const r = await fetch('/api/wanted', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                           body: JSON.stringify({ txt: current.txt, wheels, colors: bricks.map(b => b[5]) }) });
+    if (!r.ok) throw new Error(r.status);
+    const d = await r.json();
+    download(name + '-bricklink.xml', d.xml, 'application/xml');
+    setStatus(d.recolored ? 'wantedRecolored' : 'wanted', { n: d.recolored });
+  } catch {
+    setStatus('wantedFailed', {}, true);
+  }
+});
+
 document.getElementById('guide-btn').addEventListener('click', () => {
   if (!current || !guide) return;
   localStorage.setItem('brickwish-guide', JSON.stringify({ prompt: current.prompt, english: current.english, bricks: current.bricks,
-                                                          shapes: bricks.map((b, i) => shapeOf(i)), wheels,
+                                                          shapes, wheels,
                                                           steps: guide.steps, stable: current.stable }));
   open('/static/guide.html', '_blank');
 });
@@ -547,6 +532,16 @@ document.getElementById('guide-btn').addEventListener('click', () => {
 // ---------------- history (kept in localStorage) ----------------
 const HKEY = 'brickwish-history-v1';
 let history = JSON.parse(localStorage.getItem(HKEY) || localStorage.getItem('brickgpt-history-v1') || '[]');  // the second key is from before the renaming
+
+// Entries from before the plates: heights counted in bricks, shapes not part of the text
+function inPlates(h) {
+  if (h.bricks[0]?.length === 7) return h;
+  const shapes = h.shapes || h.bricks.map(() => null);
+  const bricks = h.bricks.map(([h, w, x, y, z, c]) => [h, w, x, y, z * 3, c || null, 3]);
+  return { ...h, bricks, shapes, wheels: (h.wheels || []).map(w => ({ ...w, z: w.z * 3 })),
+           txt: bricks.map(([h, w, x, y, z, , t], i) => `${h}x${w}x${t} (${x},${y},${z})${shapes[i] ? ' ' + shapes[i] : ''}\n`).join('') };
+}
+history = history.map(inPlates);
 
 function renderHistory() {
   const ol = document.getElementById('history');
@@ -566,7 +561,7 @@ function renderHistory() {
 
 function addHistory(entry) {
   history.unshift({ prompt: entry.prompt, bricks: entry.bricks, scores: entry.scores, txt: entry.txt, ldr: entry.ldr, picture: entry.picture, english: entry.english,
-                    ldr_plain: entry.ldr_plain, shapes: entry.shapes, wheels: entry.wheels, stable: entry.stable, time: entry.time, n_regenerations: entry.n_regenerations });
+                    shapes: entry.shapes, wheels: entry.wheels, stable: entry.stable, time: entry.time, n_regenerations: entry.n_regenerations });
   history = history.slice(0, 30);
   try { localStorage.setItem(HKEY, JSON.stringify(history)); } catch { history = history.slice(0, 10); }
   renderHistory();
@@ -575,19 +570,10 @@ function addHistory(entry) {
 function loadHistory(i) {
   const h = history[i];
   clearModel();
-  h.bricks.forEach(b => addBrick(b, false));
-  scores = h.scores || [];
   current = h;
-  shapes = h.shapes || [];
-  setWheels(h.wheels || []);
-  rebuildMeshes();
-  syncDetailButton();
-  if (!h.shapes) ensureShapes(h);
+  showModel(h);
   promptEl.value = h.prompt;
   showPicture(h.picture, translation(h.english, h.prompt));
-  syncColorButton();
-  recolor();
-  frameModel();
   setupSteps();
   showStats({ n: h.bricks.length, time: h.time, regen: h.n_regenerations, stable: h.stable });
   setStatus('historyLoaded');

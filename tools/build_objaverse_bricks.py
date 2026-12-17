@@ -101,7 +101,7 @@ def attach_licenses(jobs, paths):
 def convert_one(job: dict, glb_path: str, size: int) -> dict:
     from mesh_to_bricks import mesh_to_bricks
     try:
-        r = mesh_to_bricks(glb_path, size=size, seed=hash(job['uid']) % 1000)
+        r = mesh_to_bricks(glb_path, plates=False, size=size, seed=hash(job['uid']) % 1000)
         return dict(job, ok=True, **r)
     except Exception as e:
         return dict(job, ok=False, error=f'{type(e).__name__}: {str(e)[:200]}')

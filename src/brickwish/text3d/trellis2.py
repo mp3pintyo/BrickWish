@@ -327,12 +327,11 @@ def dual_grid_mesh(coords, features, resolution):
 
 # ---------------------------------------------------------------- pipeline
 def _load(cls, repo, name, device, dtype):
-    from huggingface_hub import hf_hub_download
-    from safetensors.torch import load_file
-    args = json.loads(Path(hf_hub_download(repo, name + '.json')).read_text())['args']
+    from brickwish.text3d.weights import fetch, load_file
+    args = json.loads(Path(fetch(repo, name + '.json')).read_text())['args']
     with torch.device('meta'):
         model = cls(**args)
-    state = load_file(hf_hub_download(repo, name + '.safetensors'), device=str(device))
+    state = load_file(fetch(repo, name + '.safetensors'), device=str(device))
     state.pop('rope_phases', None)  # derived, computed here
     # only the blocks run in half precision, as in the original
     state = {k: v.to(dtype if k.startswith('blocks.') else torch.float32) for k, v in state.items()}
@@ -381,10 +380,10 @@ def crop_to_object(image):
 def image_features(image, device, size=512):
     """DINOv3 tokens (1 class, 4 register and 32 x 32 patch tokens) of an RGB picture."""
     import timm
-    from huggingface_hub import hf_hub_download
-    from safetensors.torch import load_file
-    model = timm.create_model('vit_large_patch16_dinov3', pretrained=False, num_classes=0, img_size=size)
-    model.load_state_dict(load_file(hf_hub_download(REPO_DINO, 'model.safetensors')), strict=True)
+    from brickwish.text3d.weights import NoRandomWeights, fetch, load_file
+    with NoRandomWeights():
+        model = timm.create_model('vit_large_patch16_dinov3', pretrained=False, num_classes=0, img_size=size)
+    model.load_state_dict(load_file(fetch(REPO_DINO, 'model.safetensors'), device=str(device)), strict=True, assign=True)
     model.norm = nn.Identity()
     model = model.eval().to(device)
     from PIL import Image
@@ -399,9 +398,9 @@ def image_to_mesh(image, seed: int = 0, device: str = 'cuda', progress=None):
     """RGBA picture of one object (transparent background) -> (vertices (V, 3), triangles (T, 3), vertex colours
     (V, 3) sRGB 0..1), numpy arrays, z up. `progress(fraction)` is called along the way. Networks are loaded one at
     a time, so about 8 GB of GPU memory is enough."""
-    from huggingface_hub import hf_hub_download
+    from brickwish.text3d.weights import fetch
     tell = progress or (lambda f: None)
-    config = json.loads(Path(hf_hub_download(REPO, 'pipeline.json')).read_text())['args']
+    config = json.loads(Path(fetch(REPO, 'pipeline.json')).read_text())['args']
     norm = {k: [torch.tensor(config[f'{k}_slat_normalization'][m], device=device) for m in ('mean', 'std')]
             for k in ('shape', 'tex')}
 

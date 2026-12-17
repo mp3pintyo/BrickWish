@@ -150,7 +150,7 @@ def time_grid(steps: int, shift: float = 5.0, total: int = 1000) -> list[float]:
 
 def load_transformer(device='cuda', dtype=torch.bfloat16) -> MossTransformer:
     from huggingface_hub import snapshot_download
-    from safetensors.torch import load_file
+    from brickwish.text3d.weights import load_file
     folder = Path(snapshot_download(REPO, allow_patterns=['transformer/*.json', 'transformer/*.safetensors'])) / 'transformer'
     with torch.device('meta'):
         net = MossTransformer(**json.loads((folder / 'config.json').read_text()))

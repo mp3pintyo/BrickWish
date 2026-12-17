@@ -77,13 +77,6 @@ def stability_score_highs(brick_structure: dict, brick_library: dict, cfg: Stabi
     """
     t_start = time.time()
     world_dim = tuple(cfg.world_dimension)
-    g = cfg.g
-    T = cfg.T / 1000 * g * _FORCE_SCALE  # friction capacity of one knob contact
-    H = cfg.brick_unit_height
-    L = cfg.brick_unit_length
-    alpha, beta = cfg.alpha, cfg.beta
-
-    # Parse bricks
     bricks = []
     for key in sorted(brick_structure.keys(), key=lambda k: int(k)):
         b = brick_structure[key]
@@ -95,18 +88,38 @@ def stability_score_highs(brick_structure: dict, brick_library: dict, cfg: Stabi
             h, w = lib['height'], lib['width']
         else:
             h, w = lib['width'], lib['height']
-        bricks.append(dict(x=b['x'], y=b['y'], z=b['z'], h=h, w=w,
-                           weight=lib['mass'] * g * _FORCE_SCALE,
-                           four_pt=1 if min(h, w) < 2 else 0))
-    n_bricks = len(bricks)
+        bricks.append(dict(x=b['x'], y=b['y'], z=b['z'], h=h, w=w, mass=lib['mass']))
+    scores, num_vars, num_constr, solve_t = brick_scores(bricks, world_dim, cfg, supports)
     analysis_score = np.zeros(world_dim)
+    for b, score in zip(bricks, scores):
+        analysis_score[b['x']:b['x'] + b['h'], b['y']:b['y'] + b['w'], b['z']] = score
+    return analysis_score, num_vars, num_constr, time.time() - t_start, solve_t
+
+
+def brick_scores(bricks: list[dict], world_dim: tuple[int, int, int], cfg: StabilityConfig = StabilityConfig(),
+                 supports: dict[int, list[tuple[float, float]]] | None = None):
+    """The model itself: `(score per brick, num_vars, num_constr, solve_t)`.
+
+    A brick is a dict of x, y, z, h, w and mass (kg). Optional, for parts that are not a box of one layer: `t`, its height in
+    layers (`cfg.brick_unit_height` is the height of a layer); `studs` and `tubes`, bool[h, w], the cells that hold a brick
+    above and below; `off`, where its centre of mass is, in studs from the middle of the footprint.
+    """
+    g = cfg.g
+    T = cfg.T / 1000 * g * _FORCE_SCALE  # friction capacity of one knob contact
+    H = cfg.brick_unit_height
+    L = cfg.brick_unit_length
+    alpha, beta = cfg.alpha, cfg.beta
+
+    bricks = [dict(dict(t=1, studs=None, tubes=None, off=(0.0, 0.0)), **b, weight=b['mass'] * g * _FORCE_SCALE,
+                   four_pt=1 if min(b['h'], b['w']) < 2 else 0) for b in bricks]
+    n_bricks = len(bricks)
     if n_bricks == 0:
-        return analysis_score, 0, 0, time.time() - t_start, 0.0
+        return np.zeros(0), 0, 0, 0.0
 
     # Voxel -> brick index (-1 = empty)
     owner = -np.ones(world_dim, dtype=np.int64)
     for bi, b in enumerate(bricks):
-        owner[b['x']:b['x'] + b['h'], b['y']:b['y'] + b['w'], b['z']] = bi
+        owner[b['x']:b['x'] + b['h'], b['y']:b['y'] + b['w'], b['z']:b['z'] + b['t']] = bi
 
     lp = _LPBuilder()
     FX, FY, FZ, T1, T2 = range(5)
@@ -123,26 +136,29 @@ def stability_score_highs(brick_structure: dict, brick_library: dict, cfg: Stabi
 
     # ---- Horizontal contacts between side-adjacent voxels of different bricks (same layer) ----
     # Gurobi: external_x_neg(i,j) == external_x_pos(i+1,j): one shared variable v >= 0 pushing the bricks apart.
+    # It acts at the upper edge of the side the two bricks share: H/2 above the middle of both if they are one layer high.
     for axis in (0, 1):
         a = owner[:-1, :, :] if axis == 0 else owner[:, :-1, :]
         b_ = owner[1:, :, :] if axis == 0 else owner[:, 1:, :]
         mask = (a >= 0) & (b_ >= 0) & (a != b_)
-        for lo, hi in zip(a[mask], b_[mask]):
+        mask[:, :, :-1] &= ~((a[:, :, 1:] == a[:, :, :-1]) & (b_[:, :, 1:] == b_[:, :, :-1]))  # the topmost shared layer
+        for lo, hi, k in zip(a[mask], b_[mask], np.nonzero(mask)[2]):
             (v,) = lp.new_vars(1)
+            up_lo, up_hi = ((k + 1 - bricks[i]['z'] - bricks[i]['t'] / 2) * H for i in (lo, hi))
             if axis == 0:
-                # lower-x brick: external_x_neg -> sum_x_neg, torque2_pos += H/2 v
+                # lower-x brick: external_x_neg -> sum_x_neg, torque2_pos += lever * v
                 lp.add(row(lo, FX), v, -1.0)
-                lp.add(row(lo, T2), v, H / 2)
-                # higher-x brick: external_x_pos -> sum_x_pos, torque2_neg += H/2 v
+                lp.add(row(lo, T2), v, up_lo)
+                # higher-x brick: external_x_pos -> sum_x_pos, torque2_neg += lever * v
                 lp.add(row(hi, FX), v, 1.0)
-                lp.add(row(hi, T2), v, -H / 2)
+                lp.add(row(hi, T2), v, -up_hi)
             else:
-                # lower-y brick: external_y_neg -> sum_y_neg, torque1_neg += H/2 v
+                # lower-y brick: external_y_neg -> sum_y_neg, torque1_neg += lever * v
                 lp.add(row(lo, FY), v, -1.0)
-                lp.add(row(lo, T1), v, -H / 2)
-                # higher-y brick: external_y_pos -> sum_y_pos, torque1_pos += H/2 v
+                lp.add(row(lo, T1), v, -up_lo)
+                # higher-y brick: external_y_pos -> sum_y_pos, torque1_pos += lever * v
                 lp.add(row(hi, FY), v, 1.0)
-                lp.add(row(hi, T1), v, H / 2)
+                lp.add(row(hi, T1), v, up_hi)
 
     # ---- Vertical knob contacts (brick on brick, or brick on ground) ----
     def add_vertical_contact(lower, upper, i, j):
@@ -156,10 +172,11 @@ def stability_score_highs(brick_structure: dict, brick_library: dict, cfg: Stabi
 
         # Upper brick: bottom forces
         cx, cy = centre(upper)
+        half = bricks[upper]['t'] * H / 2
         lp.add(row(upper, FX), B, 1.0); lp.add(row(upper, FX), A, -1.0)
         lp.add(row(upper, FY), D, 1.0); lp.add(row(upper, FY), C, -1.0)
-        lp.add(row(upper, T1), D, H / 2); lp.add(row(upper, T1), C, -H / 2)
-        lp.add(row(upper, T2), A, H / 2); lp.add(row(upper, T2), B, -H / 2)
+        lp.add(row(upper, T1), D, half); lp.add(row(upper, T1), C, -half)
+        lp.add(row(upper, T2), A, half); lp.add(row(upper, T2), B, -half)
         for (dx, dy), F, N in zip(offsets, Fs, Ns):
             lp.add(row(upper, FZ), N, 1.0); lp.add(row(upper, FZ), F, -1.0)
             c1 = (j - cy + dy) * L
@@ -173,10 +190,11 @@ def stability_score_highs(brick_structure: dict, brick_library: dict, cfg: Stabi
             return
         # Lower brick: top forces (equal and opposite)
         cx, cy = centre(lower)
+        half = bricks[lower]['t'] * H / 2
         lp.add(row(lower, FX), A, 1.0); lp.add(row(lower, FX), B, -1.0)
         lp.add(row(lower, FY), C, 1.0); lp.add(row(lower, FY), D, -1.0)
-        lp.add(row(lower, T1), D, H / 2); lp.add(row(lower, T1), C, -H / 2)
-        lp.add(row(lower, T2), A, H / 2); lp.add(row(lower, T2), B, -H / 2)
+        lp.add(row(lower, T1), D, half); lp.add(row(lower, T1), C, -half)
+        lp.add(row(lower, T2), A, half); lp.add(row(lower, T2), B, -half)
         for (dx, dy), F, N in zip(offsets, Fs, Ns):
             lp.add(row(lower, FZ), F, 1.0); lp.add(row(lower, FZ), N, -1.0)
             c1 = (j - cy + dy) * L
@@ -184,14 +202,19 @@ def stability_score_highs(brick_structure: dict, brick_library: dict, cfg: Stabi
             lp.add(row(lower, T1), F, c1); lp.add(row(lower, T1), N, -c1)
             lp.add(row(lower, T2), F, c2); lp.add(row(lower, T2), N, -c2)
 
+    def connects(mask, bi, i, j):
+        return bricks[bi][mask] is None or bricks[bi][mask][i - bricks[bi]['x'], j - bricks[bi]['y']]
+
     for bi, b in enumerate(bricks):
         k = b['z']
         for i in range(b['x'], b['x'] + b['h']):
             for j in range(b['y'], b['y'] + b['w']):
+                if not connects('tubes', bi, i, j):
+                    continue
                 if k == 0:
                     if supports is None:
                         add_vertical_contact(None, bi, i, j)
-                elif owner[i, j, k - 1] >= 0:
+                elif owner[i, j, k - 1] >= 0 and connects('studs', owner[i, j, k - 1], i, j):
                     add_vertical_contact(int(owner[i, j, k - 1]), bi, i, j)
 
     for bi, points in (supports or {}).items():
@@ -211,7 +234,9 @@ def stability_score_highs(brick_structure: dict, brick_library: dict, cfg: Stabi
         lp.add(r, e_neg[r], 1.0)
     for bi, b in enumerate(bricks):
         rhs[row(bi, FZ)] = b['weight']  # sum_z_pos - sum_z_neg - weight = residual
-        # Weight torques sum to zero over a symmetric brick footprint, so they add nothing to T1/T2.
+        # Weight torques sum to zero over a symmetric brick footprint; a slope is heavier on one side.
+        rhs[row(bi, T1)] = b['weight'] * b['off'][1] * L
+        rhs[row(bi, T2)] = -b['weight'] * b['off'][0] * L
 
     # ---- max pull force per brick: m_b >= F ----
     m_vars = {}
@@ -233,7 +258,7 @@ def stability_score_highs(brick_structure: dict, brick_library: dict, cfg: Stabi
     num_vars, num_constr = lp.n_vars, n_bricks * 5 + lp.n_ub
     if res.status != 0:
         print('Stability LP did not solve successfully:', res.message)
-        return np.ones(world_dim), num_vars, num_constr, t_end - t_start, t_end - t_solve_start
+        return np.ones(n_bricks), num_vars, num_constr, t_end - t_solve_start
 
     x = res.x
     if fn_pairs:
@@ -243,12 +268,12 @@ def stability_score_highs(brick_structure: dict, brick_library: dict, cfg: Stabi
     residual = (x[list(e_pos)] + x[list(e_neg)]).reshape(n_bricks, 5)
     # Residuals are in mN / mN*m. A genuinely unbalanced brick has residuals of the order of its weight (>= 4 mN).
     residual_tol = 1e-6
-    for bi, b in enumerate(bricks):
+    scores = np.zeros(n_bricks)
+    for bi in range(n_bricks):
         max_f = max((x[F] for F in f_down_vars[bi]), default=0.0)
         min_c = T - max_f
-        sl = (slice(b['x'], b['x'] + b['h']), slice(b['y'], b['y'] + b['w']), b['z'])
         if residual[bi].max() > residual_tol or min_c <= 0:
-            analysis_score[sl] = 1.0
+            scores[bi] = 1.0
         else:
-            analysis_score[sl] = 1 - min_c / T
-    return analysis_score, num_vars, num_constr, t_end - t_start, t_end - t_solve_start
+            scores[bi] = 1 - min_c / T
+    return scores, num_vars, num_constr, t_end - t_solve_start

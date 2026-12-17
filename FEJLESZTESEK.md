@@ -22,6 +22,8 @@ Röviden:
 - **v3 nyelvi modell** (a korábbi, kockákat közvetlenül író út; továbbra is választható), amely a kétszínű leírásokat is követi („fehér ház piros tetővel”, „zöld fa barna törzzsel”).
 - **Ferde elemek és hengerek** a kész modellen, ahol beférnek, a stabilitás megváltozása nélkül.
 - **Valódi, forgó kerekek** a járműveken, szabványos elemekből, Technic nélkül ([14. pont](#14-valódi-kerekek-a-járműveken)).
+- **Csak hivatalos LEGO-elemek**: kockák, lapok, ferde tetők, üveges ablakok, mind olyan színben, amelyben gyártották; a lista
+  BrickLink-kívánságlistaként menthető ([15. pont](#15-csak-valódi-elemekből-lapok-tetők-ablakok-kívánságlista)).
 
 ## Eredmények
 
@@ -200,7 +202,7 @@ modellek súlyait nem tettük közzé; a tanításhoz szükséges kód a `tools/
   6 vagy 2 lépés oldalanként). A böngésző nyomtatási ablakában „Mentés PDF-ként” választható.
 - **Nyelv**: a felület és az útmutató magyar vagy angol. Alapból a böngésző nyelvét követi, az oldal tetején és az útmutatóban
   az EN / HU gombbal váltható; a betöltött modell közben megmarad. Egy hivatkozásban `?lang=en` is megadható.
-- Exportálás: LDraw (`.ldr`, lépésekre bontva), szöveg (`.txt`), kép (`.png`).
+- Exportálás: LDraw (`.ldr`, lépésekre bontva), BrickLink-kívánságlista (`.xml`), szöveg (`.txt`), kép (`.png`).
 
 ### Parancssor
 
@@ -373,6 +375,9 @@ A fény-presetek a cloud-lab könyvtárából jönnek.
 
 ### 9. Ferde elemek és hengerek (részletezés)
 
+> A képes módban ezt a [15. pont](#15-csak-valódi-elemekből-lapok-tetők-ablakok-kívánságlista) váltotta le, ott a tető egészben, ferde
+> elemekből épül. Az alábbi csere már csak a nyelvi modellek építményein fut, és csak teljes peremen: magányos ferde elem nem marad.
+
 A modell csak téglalap alapú kockákat generál. A kész, stabil modellen a
 [detailing.py](src/brickwish/detailing.py) egyes elemeket azonos alapterületű és magasságú LEGO-elemre cserél:
 
@@ -544,7 +549,7 @@ a korona messze túlnyúlik a vékony törzsön.
 
 ### 14. Valódi kerekek a járműveken
 
-![Rendőrautó, iskolabusz, kisteherautó és furgon, mind valódi kerekeken](assets/wheels.webp)
+![Kisteherautó, iskolabusz, rendőrautó és furgon, mind valódi kerekeken](assets/wheels.webp)
 
 Egy érdeklődő kérése volt. A kód: [wheels.py](src/brickwish/wheels.py).
 
@@ -574,6 +579,54 @@ Egy érdeklődő kérése volt. A kód: [wheels.py](src/brickwish/wheels.py).
 - **A bemutató oldalon is.** Az ottani piros autó újraépült: 195 kocka, 4 kerék (37×14), 52 lépés, stabil. Az oldal saját 3D nézete megtanulta
   a kerekeket: a térbeli formából átalakulnak, ott fekszenek a kiterített elemek között, és az utolsó lépésben kerülnek fel. A próbánál le is
   húzhatók, ilyenkor az autó a súlypontja szerint megdől.
+
+### 15. Csak valódi elemekből: lapok, tetők, ablakok, kívánságlista
+
+Minden elemnek léteznie kell, méghozzá abban a színben, amelyben a modellen szerepel.
+
+- **Elemkatalógus.** A [parts.json](src/brickwish/data/parts.json) sorolja fel a használható elemeket: méret, súly, LDraw-fájl, BrickLink-szám és a
+  létező színek. A [make_part_catalog.py](tools/make_part_catalog.py) készíti nyilvános adatokból. A lerakó csak ebből választhat, és teszt ellenőrzi,
+  hogy az elkészült modellben nincs más. 142 elem–irány párosítás bütykeit és körvonalát vetettük össze a hivatalos LDraw-fájlokkal, eltérés nélkül.
+- **Lapok.** A rács háromszor finomabb lett függőlegesen: egy kocka három lap magas. A modell nagy része továbbra is kocka, lap csak oda kerül,
+  ahol a forma kívánja. A fizikai modell az eltérő magasságot, súlyt és a ferde elemek hiányzó bütykeit is számolja.
+- **Tető ferde elemekből.** Eddig a kész kockamodell egy-egy kockája cserélődött ferdére, ezért tűntek véletlenszerűnek. Most a program előbb megkeresi
+  az egyenletesen lejtő síkokat a formán, és az egész tetőt egyben építi meg: soronként 33, 45 vagy 65 fokos elemekből, eltolt illesztésekkel, gerinccel,
+  kihagyva a kéménynek. Ami nem tetősík, ott nem lesz ferde elem. Ugyanez adja az autók szélvédőjét. Kód: [roofs.py](src/brickwish/roofs.py).
+- **Ablak, üveg.** A házak ablakába valódi ablakkeret kerül üveggel ([windows.py](src/brickwish/windows.py)), a járművek ablaka átlátszó elem. Ahol nem fér be
+  keret, ott átlátszó kocka.
+- **Kívánságlista.** Az új „BrickLink” gomb a teljes elemlistát menti XML-ben, kerekekkel és gumikkal együtt. Régebbi, a böngészőben megőrzött modelleknél
+  a sosem gyártott elem–szín párokat a leghasonlóbb létezőre cseréli, és ezt ki is írja.
+- **Útmutató.** Az aljzat egyenletesebb, és egy lépésben különböző magasságú elemek is lehetnek. A 23 mintamodellen az alulról felpattintandó
+  elemek száma 1147-ről 391-re, a lépéseké 1599-ről 1175-re csökkent az első lapos változathoz képest.
+- **Kevesebb elem.** Ugyanaz a 23 forma korábban 6412, most 5073 elemből áll, és mind stabil.
+- **Gyorsabb, ugyanazzal az eredménnyel.** A modellfájlok beolvasása volt lassú, nem a számolás. Nagy darabokban, rögzített memórián át olvasva
+  három kérés 121, 87 és 81 másodpercről 99, 72 és 66 másodpercre gyorsult. A képek bájtra azonosak, a kockák és a kerekek is. Olyan gyorsítás,
+  amely a képen vagy a formán változtatna (kevesebb lépés, kisebb háló), szándékosan nem került be.
+
+**Közben talált hibák.**
+
+- A sötétlila helyett egy rég megszűnt lila volt a palettában, abból szinte semmit nem lehetett volna megvenni.
+- A fa üreges koronája nem tartott össze: ha a modell így nem áll meg, a program kitölti a belsejét.
+- Egy új ház tetejének a szélén lépcsős maradt az utolsó oszlop, mert ott a peremdeszka magasabban volt, és az egyik oldala egy bütyökkel rövidebb.
+  Ha egy szélső sor legalább a felén követi a tetősíkot, most a tetőhöz tartozik.
+
+**A bemutató oldal 11 modellje** újra elkészült az új programmal, ugyanazokkal a kérésekkel és a 42-es véletlenmaggal:
+
+| Kérés | Elem (korábban) | Lépés | Idő | Legnagyobb terhelés |
+|---|---|---|---|---|
+| yellow duck | 310 (345) | 74 | 80 s | 4,0% |
+| fehér ház piros tetővel | 450 (648) | 94 | 96 s | 0,5% |
+| hóember | 408 (413) | 97 | 70 s | 4,6% |
+| vitorláshajó | 192 (221) | 43 | 71 s | 0,7% |
+| a green tree with a brown trunk | 322 (326) | 73 | 65 s | 0,8% |
+| ein rotes Auto | 149 (195) | 35 | 72 s | 23,1% |
+| un dinosaurio verde | 137 (120) | 34 | 63 s | 1,6% |
+| une fusée blanche et rouge | 456 (580) | 90 | 71 s | 0,3% |
+| 青い象 | 187 (243) | 53 | 68 s | 2,7% |
+| un gatto arancione | 194 (217) | 49 | 64 s | 0,8% |
+| żółta łódź podwodna | 106 (96) | 25 | 61 s | 0,1% |
+
+Mind a 11 elsőre stabil lett. Együtt 2911 elem, a korábbi 3404 helyett.
 
 ## Kiértékelés és tanítás
 
@@ -610,6 +663,8 @@ Tesztek: `uv run pytest tests`.
 - A legnagyobb modell 20×20×20 bütyök. Ekkora méretben a vékony részek (bajusz, küllő, antenna) elvesznek.
 - A kép → 3D mód egyszerre egy tárgyat épít, jelenetet nem. Kb. 10 GB szabad GPU-memória kell hozzá; ha más program
   is használja a kártyát, sokszorosára lassul.
+- A kívánságlista létező elemeket kér, de azt nem nézi, hogy éppen kapható-e mind, és mennyiért.
+- A tető csak akkor lesz ferde elemekből, ha a formán egyenes, legalább 3×3 bütykös síkot alkot. Kupola vagy ívelt tető lapokból és kockákból épül.
 - Egy jármű minden kereke egyforma méretű, és nem kormányozható. Vonaton, traktoron, biciklin a kerék kockákból épül.
 - A nyelvi modell ritka szavakat félrefordíthat. A felület mutatja a képet, így ez látszik; ilyenkor segít az
   angol vagy a részletesebb kérés.

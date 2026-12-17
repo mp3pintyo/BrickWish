@@ -127,15 +127,16 @@ def test_dihedral_augmentation_preserves_validity_and_stability():
 
 
 def test_instruction_steps_are_buildable():
-    from brickwish.instructions import plan_steps, steps_to_ldr, _contacts
+    from brickwish.instructions import plan_steps, steps_to_ldr
+    from brickwish.data import PlateStructure
     # a table whose top layer is partly held from above: the 1x2 at z=2 hangs under the 2x6 at z=3
     txt = ('2x2 (0,0,0)\n2x2 (0,4,0)\n2x2 (0,0,1)\n2x2 (0,4,1)\n1x2 (2,2,2)\n2x6 (0,0,2)\n2x6 (1,0,3)\n')
-    bs = BrickStructure.from_txt(txt)
+    bs = PlateStructure.from_txt(txt)
     steps = plan_steps(bs, max_per_step=2)
     order = [i for s in steps for i in s.bricks]
     assert sorted(order) == list(range(len(bs.bricks)))
     assert all(len(s.bricks) <= 2 for s in steps)
-    below, above = _contacts(bs.bricks)
+    below, above = bs.contacts()
     placed = set()
     for s in steps:
         for i in s.bricks:

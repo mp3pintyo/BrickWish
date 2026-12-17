@@ -26,7 +26,6 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from typing import Literal
 
-import numpy as np
 import uvicorn
 from fastapi import FastAPI, Query
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
@@ -163,36 +162,29 @@ def models():
     return dict(models=_state['models'], default=_state['default'], loaded=_state['loaded_name'])
 
 
-def _brick_json(b, color: str | None = None) -> list:
-    """[h, w, x, y, z] plus the brick's colour as a CSS hex string for colour models."""
-    from brickwish.data.colors import HEX
-    out = [b.h, b.w, b.x, b.y, b.z]
-    if color in HEX:
-        out.append(HEX[color])
-    return out
-
-
 def _hex_to_key(c) -> str | None:
     from brickwish.data.colors import HEX
     rev = {v.lower(): k for k, v in HEX.items()}
     return rev.get(str(c).lower()) if c else None
 
 
-def _ldr(bricks, colors, shapes=None, wheels=()) -> str:
-    from brickwish.instructions import ldr_line
+def _brick_json(b, color: str | None = None) -> list:
+    """[h, w, x, y, z, colour, height]: z and height in plates, the colour as a CSS hex string or null. The shape is sent
+    separately (see brickwish.data.parts)."""
+    from brickwish.data.colors import HEX
+    return [b.h, b.w, b.x, b.y, b.z, HEX.get(color), b.t]
+
+
+def _model_json(structure, colors=None, wheels=()) -> dict:
+    """The part of the 'done' event that describes the model."""
+    from brickwish.ldraw import ldr_line
     from brickwish.wheels import ldr_wheel
-    return ''.join(ldr_line(b, colors[i] if colors else None, shapes[i] if shapes else None) + '0 STEP\n'
-                   for i, b in enumerate(bricks.bricks)) + (''.join(map(ldr_wheel, wheels)) + '0 STEP\n' if wheels else '')
-
-
-def _shapes(bricks, wheels=()) -> list:
-    """Slopes and round bricks where they fit (brickwish.detailing) and the bricks with the wheels; the structure itself is
-    unchanged."""
-    from brickwish.detailing import detail
-    from brickwish.wheels import pin_shapes
-    if not len(bricks) or bricks.has_collisions() or bricks.has_out_of_bounds_bricks():
-        return [None] * len(bricks)
-    return [pin or shape for pin, shape in zip(pin_shapes(bricks, wheels), detail(bricks))]
+    colors = colors or [None] * len(structure)
+    ldr = ''.join(ldr_line(b, c) + '0 STEP\n' for b, c in zip(structure.bricks, colors))
+    if wheels:
+        ldr += ''.join(map(ldr_wheel, wheels)) + '0 STEP\n'
+    return dict(bricks=[_brick_json(b, c) for b, c in zip(structure.bricks, colors)], shapes=[b.shape for b in structure.bricks],
+                wheels=wheels, scores=_brick_scores(structure, wheels), txt=structure.to_txt(), ldr=ldr)
 
 
 # Share of the progress bar. Only names of stages are sent; their text is in static/i18n.js, in every interface language.
@@ -209,9 +201,8 @@ def _data_url(image, size: int) -> str:
 
 def _build_text3d(prompt: str, seed: int, size: int, wheels: bool, send) -> dict:
     """Runs the text -> picture -> 3D -> bricks pipeline; returns the data of the 'done' event."""
-    from brickwish.mesh_to_bricks import to_structure
+    from brickwish.layout import to_structure
     from brickwish.text3d.pipeline import build
-    from brickwish.wheels import pin_shapes
     _unload_model()
     picture = english = None
 
@@ -229,12 +220,7 @@ def _build_text3d(prompt: str, seed: int, size: int, wheels: bool, send) -> dict
 
     t0 = time.time()
     r = build(prompt, seed=seed, size=size, notify=notify, wheels=wheels)
-    bricks, wheels = to_structure(r['bricks']), r['wheels']
-    colors = [b[5] for b in r['bricks']]
-    shapes = _shapes(bricks, wheels)
-    return dict(bricks=[_brick_json(b, c) for b, c in zip(bricks.bricks, colors)], scores=_brick_scores(bricks, wheels),
-                txt=bricks.to_txt(), shapes=shapes, wheels=wheels, ldr=_ldr(bricks, colors, shapes, wheels),
-                ldr_plain=_ldr(bricks, colors, pin_shapes(bricks, wheels), wheels),
+    return dict(_model_json(to_structure(r['bricks']), [b[-1] for b in r['bricks']], r['wheels']),
                 time=time.time() - t0, seconds=r['seconds'], n_regenerations=0, stable=r['stable'], caption=r['caption'],
                 model=TEXT3D, picture=picture, english=english, n_candidates=1)
 
@@ -249,6 +235,9 @@ def generate(prompt: str, model: str | None = None, seed: int = 42, temperature:
 
     def run():
         import transformers
+        from brickwish.data import PlateStructure
+        from brickwish.data.plate_structure import in_plates
+        from brickwish.detailing import detail
         from brickwish.text3d.pipeline import free_gpu
         try:
             with _working(), _gpu_lock:
@@ -275,7 +264,7 @@ def generate(prompt: str, model: str | None = None, seed: int = 42, temperature:
 
                 def cb(event, data):
                     if event == 'brick':
-                        events.put(('brick', _brick_json(data, getattr(m, 'brick_color', lambda b: None)(data))))
+                        events.put(('brick', _brick_json(in_plates(data), getattr(m, 'brick_color', lambda b: None)(data))))
                     elif event == 'rollback':
                         events.put(('rollback', dict(keep=data)))
                     elif event == 'candidate':
@@ -284,14 +273,10 @@ def generate(prompt: str, model: str | None = None, seed: int = 42, temperature:
                 out = m(caption, callback=cb)
                 dt = time.time() - t0
                 bricks = out['bricks']
-                stable = bool(bricks.is_stable()) if len(bricks) else False
-                scores = _brick_scores(bricks)
-                colors = out.get('colors')
-                shapes = _shapes(bricks)
+                shapes, colors = detail(bricks, out.get('colors'))
+                structure = PlateStructure.from_bricks(bricks, shapes)
                 events.put(('done', dict(
-                    bricks=[_brick_json(b, colors[i] if colors else None) for i, b in enumerate(bricks.bricks)],
-                    scores=scores, txt=bricks.to_txt(), shapes=shapes, ldr=_ldr(bricks, colors, shapes),
-                    ldr_plain=_ldr(bricks, colors), time=dt, n_regenerations=out['n_regenerations'], stable=stable,
+                    _model_json(structure, colors), time=dt, n_regenerations=out['n_regenerations'], stable=structure.is_stable(),
                     rejections=out['rejection_reasons'].total(), caption=caption, model=name,
                     n_candidates=out.get('n_candidates', 1), specificity=out.get('specificity'))))
         except Exception as e:  # report errors to the UI
@@ -316,14 +301,12 @@ def generate(prompt: str, model: str | None = None, seed: int = 42, temperature:
                              headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
 
 
-def _brick_scores(bricks, wheels=()) -> list[float]:
-    """Per-brick physics stability score (0 = no stress, -> 1 = at clutch limit, 1 = unstable); with `wheels`, standing on
-    them."""
+def _brick_scores(structure, wheels=()) -> list[float]:
+    """Load of every brick (0 = none, -> 1 = at the limit of the grip, 1 = it falls); with `wheels`, standing on them."""
     from brickwish.wheels import supports
-    if not len(bricks) or bricks.has_collisions() or bricks.has_out_of_bounds_bricks():
+    if not len(structure):
         return []
-    s = bricks.stability_scores(supports=supports(bricks, wheels) if wheels else None)
-    return [float(np.max(s[b.slice])) for b in bricks.bricks]
+    return [float(s) for s in structure.scores(supports(structure, wheels) if wheels else None)]
 
 
 class Wheel(BaseModel):
@@ -338,42 +321,44 @@ class Wheel(BaseModel):
 class StructureIn(BaseModel):
     txt: str
     wheels: list[Wheel] = []
+    colors: list[str | None] | None = None  # CSS hex colour per brick
 
     def read(self):
-        """The structure and its wheels. Raises ValueError if one of them makes no sense."""
-        from brickwish.data import BrickStructure
+        """The structure, its wheels and the keys of its colours. Raises ValueError if one of them makes no sense."""
+        from brickwish.data import PlateStructure
         from brickwish.wheels import pin_bricks
-        bricks, wheels = BrickStructure.from_txt(self.txt), [w.model_dump() for w in self.wheels]
-        pin_bricks(bricks, wheels)
-        return bricks, wheels
+        structure, wheels = PlateStructure.from_txt(self.txt), [w.model_dump() for w in self.wheels]
+        pin_bricks(structure, wheels)
+        if self.colors is not None and len(self.colors) != len(structure):
+            raise ValueError('not one colour per brick')
+        return structure, wheels, [_hex_to_key(c) for c in self.colors or [None] * len(structure)]
+
+
+@app.exception_handler(ValueError)
+def bad_structure(request, error):
+    return JSONResponse(dict(error=str(error)), status_code=400)
 
 
 @app.post('/api/stability')
 def stability(body: StructureIn):
     from brickwish.wheels import supports
-    try:
-        bricks, wheels = body.read()
-    except ValueError as e:
-        return JSONResponse(dict(error=str(e)), status_code=400)
-    stable = len(bricks) and bricks.is_stable(supports=supports(bricks, wheels) if wheels else None)
-    return dict(scores=_brick_scores(bricks, wheels), stable=bool(stable),
-                connected=bool(bricks.is_connected()) if len(bricks) else False)
+    structure, wheels, _ = body.read()
+    return dict(scores=_brick_scores(structure, wheels), stable=structure.is_stable(supports(structure, wheels) if wheels else None),
+                connected=len(structure) > 0 and len(structure.grounded()) == len(structure))
 
 
-@app.post('/api/detail')
-def detail_shapes(body: StructureIn):
-    """Detailing shapes for a stored structure (e.g. an older history entry)."""
-    try:
-        bricks, wheels = body.read()
-    except ValueError as e:
-        return JSONResponse(dict(error=str(e)), status_code=400)
-    return dict(shapes=_shapes(bricks, wheels))
+@app.post('/api/wanted')
+def wanted(body: StructureIn):
+    """The parts as a wanted list for BrickLink (see brickwish.bricklink)."""
+    from brickwish.bricklink import wanted_list
+    structure, wheels, colors = body.read()
+    xml, recolored = wanted_list(structure, colors, wheels)
+    return dict(xml=xml, recolored=recolored)
 
 
 class InstructionsIn(StructureIn):
     max_per_step: int = 6
     check: bool = True  # physics check of every step; half a minute for 500 bricks, so the UI asks for it separately
-    colors: list[str | None] | None = None  # CSS hex colour per brick (colour models)
 
 
 @app.post('/api/instructions')
@@ -381,18 +366,11 @@ def instructions(body: InstructionsIn):
     """Assembly instructions: build order grouped into steps, each checked for stability unless `check` is false
     (see brickwish.instructions)."""
     from brickwish.instructions import plan_steps, steps_to_ldr
-    from brickwish.wheels import pin_shapes
-    try:
-        bricks, wheels = body.read()
-    except ValueError as e:
-        return JSONResponse(dict(error=str(e)), status_code=400)
+    structure, wheels, colors = body.read()
     with _working() if body.check else contextlib.nullcontext():
-        steps = plan_steps(bricks, max_per_step=max(1, min(20, body.max_per_step)), check_stability=body.check,
+        steps = plan_steps(structure, max_per_step=max(1, min(20, body.max_per_step)), check_stability=body.check,
                            executor=_physics_pool() if body.check else None, wheels=wheels)
-    colors = [_hex_to_key(c) for c in body.colors] if body.colors and len(body.colors) == len(bricks) else None
-    shapes = _shapes(bricks, wheels)
-    return dict(steps=[s.to_json() for s in steps], shapes=shapes, ldr=steps_to_ldr(bricks, steps, colors, shapes),
-                ldr_plain=steps_to_ldr(bricks, steps, colors, pin_shapes(bricks, wheels)))
+    return dict(steps=[s.to_json() for s in steps], ldr=steps_to_ldr(structure, steps, colors))
 
 
 def main():

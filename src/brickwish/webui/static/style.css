@@ -187,7 +187,6 @@ progress::-moz-progress-bar { background: var(--stud); }
 .view-tools button { border: none; background: transparent; padding: 7px 12px; cursor: pointer; font-weight: 700; }
 .view-tools button + button { border-left: 2px solid var(--ink); }
 .view-tools button[aria-pressed="true"] { background: var(--ink); color: var(--plate); }
-.detail-tools { right: auto; left: 16px; }
 
 .legend {
   position: absolute; top: 60px; right: 16px;
@@ -231,7 +230,6 @@ progress::-moz-progress-bar { background: var(--stud); }
   .app { grid-template-columns: 1fr; grid-template-rows: auto 60vh; height: auto; }
   .sheet { border-right: none; border-bottom: 2px solid var(--ink); }
   .stage { height: 70vh; }
-  .detail-tools { top: 62px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .build { transition: none; }

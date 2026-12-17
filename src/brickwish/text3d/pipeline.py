@@ -38,7 +38,7 @@ def draw(context, negative, seed, device='cuda', size=512, steps=25, progress=No
 def build(request: str, seed: int = 42, size: int = 20, device: str = 'cuda', notify=None, wheels: bool = False) -> dict:
     """`notify(event, data)`: 'stage' (name, fraction), 'english' str, 'picture' PIL image with transparent background.
     `wheels`: vehicles get real wheels.
-    Returns the result of `mesh_to_bricks` plus english, caption, picture and seconds per stage."""
+    Returns the result of `mesh_to_bricks` plus english, caption, kind, picture and seconds per stage."""
     from brickwish.mesh_to_bricks import mesh_to_bricks
     from brickwish.text3d.caption import NEGATIVE, Writer, picture_caption
     from brickwish.text3d.cutout import cut_out
@@ -57,7 +57,7 @@ def build(request: str, seed: int = 42, size: int = 20, device: str = 'cuda', no
     english = writer.translate(request)
     notify('english', english)
     caption = writer.describe(english)
-    wheels = wheels and writer.kind == 'vehicle'
+    kind = writer.kind
     context, negative = writer.encode(picture_caption(caption)), writer.encode(NEGATIVE)
     del writer
     done('caption')
@@ -78,7 +78,7 @@ def build(request: str, seed: int = 42, size: int = 20, device: str = 'cuda', no
             notify('stage', ('bricks', 0.0))
             result = mesh_to_bricks(mesh, size=size, tries=8, max_drop=0.1, seed=seed,
                                     prompt=f'{request}, {english}', image=cutout,
-                                    description=caption, wheels=wheels)
+                                    description=caption, wheels=wheels and kind == 'vehicle', kind=kind)
             done('bricks')
         except ValueError as e:  # no clear object in the picture, or its parts do not hang together
             logger.warning(f'Attempt {attempt + 1} for "{request}" failed: {e}')
@@ -87,7 +87,7 @@ def build(request: str, seed: int = 42, size: int = 20, device: str = 'cuda', no
             free_gpu()
         else:
             break
-    return dict(result, english=english, caption=caption, picture=picture, cutout=cutout, seconds=seconds, attempts=attempt + 1)
+    return dict(result, english=english, caption=caption, kind=kind, picture=picture, cutout=cutout, seconds=seconds, attempts=attempt + 1)
 
 
 def main():

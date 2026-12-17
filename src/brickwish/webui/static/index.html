@@ -63,13 +63,14 @@
           <figcaption>The model is made from this picture.</figcaption>
         </figure>
         <dl class="stats" id="stats" hidden>
-          <div><dt data-t="bricks">Bricks</dt><dd id="st-bricks">0</dd></div>
+          <div><dt data-t="bricks">Parts</dt><dd id="st-bricks">0</dd></div>
           <div><dt data-t="time">Time</dt><dd id="st-time">–</dd></div>
           <div data-for="bricks"><dt data-t="retries">Retries</dt><dd id="st-regen">0</dd></div>
           <div><dt data-t="stable">Stable</dt><dd id="st-stable">–</dd></div>
         </dl>
         <div class="exports" id="exports" hidden>
           <button type="button" data-export="ldr">LDraw (.ldr)</button>
+          <button type="button" id="wanted-btn" data-t="exportWanted" data-t-title="exportWantedTip">BrickLink list (.xml)</button>
           <button type="button" data-export="txt" data-t="exportTxt">Text (.txt)</button>
           <button type="button" data-export="png" data-t="exportPng">Image (.png)</button>
           <button type="button" id="guide-btn" class="guide" data-t="guideButton" hidden>Building guide</button>
@@ -89,10 +90,6 @@
         <button type="button" data-color="layers" aria-pressed="true" data-t="colorLayers">Layers</button>
         <button type="button" data-color="stability" aria-pressed="false" data-t="colorLoad">Load</button>
         <button type="button" data-color="mono" aria-pressed="false" data-t="colorMono">Yellow</button>
-      </div>
-      <div class="view-tools detail-tools" id="detail-tools" hidden>
-        <button type="button" id="detail" aria-pressed="true"
-                data-t="detail" data-t-title="detailTip">Slopes and round parts</button>
       </div>
       <div class="legend" id="legend" hidden>
         <span data-t="loadNone">no load</span><i></i><span data-t="loadLimit">at the limit of the grip</span><b data-t="loadBad">unstable</b>

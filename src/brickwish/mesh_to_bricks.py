@@ -1,21 +1,25 @@
 """
-Mesh -> coloured, physically stable LEGO brick structure (20x20x20). Used by the text -> image -> 3D -> bricks
-pipeline (brickwish.text3d) and for building training data from existing 3D models.
+Mesh -> coloured, physically stable LEGO model of official parts, at most 20 studs long. Used by the text -> image -> 3D ->
+bricks pipeline (brickwish.text3d) and for building training data from existing 3D models.
 
 Pipeline (per object):
   1. load the mesh (glb/gltf/obj...), glTF Y-up -> Z-up, sample the surface densely *with colours* (texture or
      material colour),
-  2. turn the object so its footprint follows the stud grid, divide heights by 1.2 (a brick is 1.2 stud pitches
-     high, so a voxel is not a cube), scale so the longest side is `size` voxels, voxelize, fill enclosed interiors,
-  3. colour every voxel: the object's own colours are grouped first and each group becomes one palette colour (shading
-     does not turn into speckles), surface voxels by majority vote, interior voxels from the nearest surface voxel,
-  4. lay out bricks layer by layer: largest bricks first, one colour per brick, the preferred orientation alternating
-     between layers (running bond), several randomized layouts,
-  5. keep only the part connected to the ground, and check stability with the HiGHS physics model.
+  2. turn the object so its footprint follows the stud grid, scale so the longest side is `size` studs (a height counts less,
+     since a brick is 1.2 studs high), divide it into cells of a stud by a stud by a plate, fill enclosed interiors,
+  3. colour every cell: the object's own colours are grouped first and each group becomes one palette colour (shading
+     does not turn into speckles), surface cells by majority vote, interior cells from the nearest surface cell,
+  4. recognise what has parts of its own: wheels, roofs and windscreens, windows and lamps (brickwish.wheels, .roofs, .windows),
+  5. lay out the rest in bricks and plates: largest parts first, one colour per part, joints not above each other, several
+     randomized layouts (brickwish.layout),
+  6. keep only what is connected to the ground, and check stability with the HiGHS physics model.
+
+With `plates=False`, for the training data of the language models, steps 4 and 5 use rectangular bricks only.
 
   uv run python -m brickwish.mesh_to_bricks model.glb --out model.json
 """
 import argparse
+import itertools
 import json
 import random
 from collections import Counter
@@ -28,7 +32,6 @@ from scipy import ndimage
 from brickwish.data import Brick, BrickStructure
 from brickwish.data.colors import KEYS, NONE, color_distance, object_colors, srgb_to_lab
 from brickwish.models.compact import library_dimensions
-from brickwish.wheels import fit_wheels, supports
 
 W = 20
 COLOR_KEYS = KEYS + [NONE]
@@ -244,9 +247,10 @@ def align_to_grid(pts: np.ndarray) -> np.ndarray:
 
 
 def voxelize(pts: np.ndarray, cols: np.ndarray, size: int = 18, prompt: str = '', picture: np.ndarray | None = None,
-             description: str = ''):
+             description: str = '', layers: int = 1):
     """Returns (occ: bool[W,W,W], color: int[W,W,W]): palette index per occupied voxel, NONE_IDX when the object
-    has (mostly) no colour information, -1 where empty."""
+    has (mostly) no colour information, -1 where empty. `layers`: 3 gives the shape in plates, bool[W,W,3W]; the colours
+    are still those of whole bricks, repeated."""
     lo, hi = pts.min(0), pts.max(0)
     ext = (hi - lo).max()
     if ext <= 0:
@@ -257,12 +261,13 @@ def voxelize(pts: np.ndarray, cols: np.ndarray, size: int = 18, prompt: str = ''
     off = np.array([(W - dims[0]) // 2, (W - dims[1]) // 2, 0])
     idx = np.floor(v).astype(int) + off
     idx = np.clip(idx, 0, W - 1)
-    surf = np.zeros((W, W, W), bool)
-    surf[idx[:, 0], idx[:, 1], idx[:, 2]] = True
-    occ = ndimage.binary_fill_holes(surf)
+    surf = np.zeros((W, W, W * layers), bool)
+    surf[idx[:, 0], idx[:, 1], np.clip(np.floor(v[:, 2] * layers).astype(int), 0, W * layers - 1)] = True
+    shape = ndimage.binary_fill_holes(surf)
+    occ = shape.reshape(W, W, W, layers).any(3)
     known = ~np.isnan(cols).any(1)
     if not known.any():  # no usable colours: a colourless structure, like the original data
-        return occ, np.where(occ, NONE_IDX, -1)
+        return shape, np.where(shape, NONE_IDX, -1)
     # colour vote per surface voxel (samples without colour do not vote)
     pal = object_colors(cols[known], prompt, picture, description)
     flat = np.ravel_multi_index(idx[known].T, (W, W, W))
@@ -291,8 +296,7 @@ def voxelize(pts: np.ndarray, cols: np.ndarray, size: int = 18, prompt: str = ''
     color = color.reshape(W, W, W)
     # other voxels (interior, uncoloured surface): colour of the nearest coloured surface voxel
     _, (ix, iy, iz) = ndimage.distance_transform_edt(color < 0, return_indices=True)
-    color = np.where(occ, color[ix, iy, iz], -1)
-    return occ, color
+    return shape, np.where(shape, np.repeat(color[ix, iy, iz], layers, 2), -1)
 
 
 SPOTS = 0.8  # how much the place of the differently coloured spots counts in view_direction
@@ -347,7 +351,7 @@ def view_direction(pts: np.ndarray, cols: np.ndarray, cutout) -> float | None:
     return np.radians(min(fine)[1] % 360)
 
 
-# ---------------------------------------------------------------- voxels -> bricks
+# ---------------------------------------------------------------- voxels -> bricks, for the language models
 DIMS = library_dimensions()  # (h, w) footprints, both orientations
 
 
@@ -389,20 +393,16 @@ def layout_layer(mask_color: np.ndarray, z: int, rng: random.Random, below: np.n
     return out
 
 
-def layout(occ: np.ndarray, color: np.ndarray, seed: int = 0, fixed=()):
-    """`fixed`: bricks (h, w, x, y, z, color) that must be part of the layout."""
+def layout(occ: np.ndarray, color: np.ndarray, seed: int = 0):
     rng = random.Random(seed)
     bricks = []
     below = None
     for z in range(W):
         mc = np.where(occ[:, :, z], color[:, :, z], -1)
-        given = [(h, w, x, y, c) for h, w, x, y, zz, c in fixed if zz == z]
-        for h, w, x, y, _ in given:
-            mc[x:x + h, y:y + w] = -1
-        if not given and not (mc >= 0).any():
+        if not (mc >= 0).any():
             below = None
             continue
-        layer = given + layout_layer(mc, z, rng, below)
+        layer = layout_layer(mc, z, rng, below)
         ids = np.full((W, W), -1)
         for k, (h, w, x, y, c) in enumerate(layer):
             ids[x:x + h, y:y + w] = k
@@ -411,9 +411,8 @@ def layout(occ: np.ndarray, color: np.ndarray, seed: int = 0, fixed=()):
     return bricks
 
 
-def keep_grounded(bricks, carriers=()):
-    """Drops bricks not connected (through stud contacts) to a brick on the ground, or to one of the `carriers` (the bricks
-    with the wheels) if there are any: the others would stay on the table. Returns (kept, dropped_count)."""
+def keep_grounded(bricks):
+    """Drops bricks not connected (through stud contacts) to a brick on the ground. Returns (kept, dropped_count)."""
     n = len(bricks)
     grid = np.full((W, W, W), -1)
     for k, (h, w, x, y, z, c) in enumerate(bricks):
@@ -424,7 +423,7 @@ def keep_grounded(bricks, carriers=()):
             if 0 <= zz < W:
                 ids = grid[x:x + h, y:y + w, zz]
                 adj[k].update(int(i) for i in np.unique(ids[ids >= 0]))
-    seen = set(k for k, b in enumerate(bricks) if (b in carriers if carriers else b[4] == 0))
+    seen = set(k for k, b in enumerate(bricks) if b[4] == 0)
     stack = list(seen)
     while stack:
         k = stack.pop()
@@ -445,35 +444,68 @@ def to_structure(bricks) -> BrickStructure:
     return BrickStructure([Brick(h=h, w=w, x=x, y=y, z=z) for h, w, x, y, z, _c in bricks])
 
 
-def lay_bricks(occ, color, tries: int, max_drop: float, seed: int, fixed=(), wheels=()) -> dict | None:
-    """The first stable layout of `tries`, else the first one that loses at most `max_drop` of the voxels, else None.
-    With `wheels` it has to be stable both on the table, while it is built, and on its wheels."""
+def lay_bricks(occ, color, tries: int, max_drop: float, seed: int) -> dict | None:
+    """The first stable layout of `tries`, else the first one that loses at most `max_drop` of the voxels, else None."""
     n_vox = int(occ.sum())
     best = None
     for t in range(tries):
-        bricks = layout(occ, color, seed=seed * 100 + t, fixed=fixed)
-        kept, _ = keep_grounded(bricks, [b for b in fixed if b[4] == 0])
+        kept, _ = keep_grounded(layout(occ, color, seed=seed * 100 + t))
         vol = sum(h * w for h, w, *_ in kept)
         if not kept or (n_vox - vol) > max_drop * n_vox:
             continue
         kept = sort_dataset_order(kept)
-        structure = to_structure(kept)
-        stable = structure.is_stable() and (not wheels or structure.is_stable(supports=supports(structure, wheels)))
+        stable = to_structure(kept).is_stable()
         cand = dict(bricks=[(h, w, x, y, z, COLOR_KEYS[c]) for h, w, x, y, z, c in kept], stable=bool(stable),
-                    n_dropped=n_vox - vol, voxels=n_vox, wheels=list(wheels))
+                    n_dropped=n_vox - vol, voxels=n_vox)
         if stable:
             return cand
         best = best or cand
     return best
 
 
+# ---------------------------------------------------------------- voxels -> official parts
+def lay_parts(occ, color, kind: str, tries: int, max_drop: float, seed: int, wheels: bool) -> dict | None:
+    """Cells of a plate's height -> model. `kind`: see brickwish.text3d.caption.KINDS; `wheels`: a vehicle gets real ones if
+    they can be found. If it is not stable, its special parts are left out one after the other, then its inside is filled."""
+    from brickwish.layout import build, even_undersides, fill_inside, tidy
+    from brickwish.roofs import fit_roofs
+    from brickwish.wheels import fit_wheels
+    from brickwish.windows import find_glass, fit_windows
+    occ = tidy(occ)
+    _, near = ndimage.distance_transform_edt(color < 0, return_indices=True)
+    color = color[tuple(near)]  # also for cells that are filled on the way
+    best = None
+    for shape, with_wheels, with_windows in itertools.product((occ, fill_inside(even_undersides(occ, color)[0])), (True, False), (True, False)):
+        fitted = fit_wheels(shape, color) if wheels and with_wheels else None
+        if with_wheels and not fitted:
+            continue
+        shape, colors, fixed, on = fitted or (*even_undersides(shape, color), [], [])
+        taken, shown = np.zeros_like(occ), None
+        for h, w, x, y, z, t, *_ in fixed:
+            taken[x:x + h, y:y + w, z:z + t] = True
+        glass = find_glass(shape, colors, kind) if with_windows else np.zeros_like(occ)
+        shape, colors, slopes = fit_roofs(shape, colors, kind, taken, glass)
+        for h, w, x, y, z, t, *_ in slopes:
+            taken[x:x + h, y:y + w, z:z + t] = True
+        frames = []
+        if with_windows:
+            shape, colors, frames, shown = fit_windows(shape, colors, glass, kind, taken)
+        r = build(shape, colors, tries, max_drop, seed, [*fixed, *slopes, *frames], on, shown)
+        if r and r['stable']:
+            return r
+        best = best or r
+    return best
+
+
 def mesh_to_bricks(mesh, size: int = 18, tries: int = 4, max_drop: float = 0.05, seed: int = 0,
-                   prompt: str = '', image=None, description: str = '', wheels: bool = False):
+                   prompt: str = '', image=None, description: str = '', wheels: bool = False, kind: str = '', plates: bool = True):
     """`mesh`: a file, or (Z-up vertices, triangles, sRGB vertex colours). `image`: the picture the mesh was made from, which decides the colours.
     `prompt`: colours named in it are preferred when a colour of the mesh is between two palette colours.
     `description`: the caption of the picture; its colours count as well, but less.
-    `wheels`: it is a vehicle; give it real wheels if they can be found (brickwish.wheels).
-    Returns dict(bricks=[(h,w,x,y,z,color_key)], stable, n_dropped, voxels, wheels) or raises ValueError."""
+    `kind` of object, if known (brickwish.text3d.caption.KINDS): houses get roofs and windows, vehicles windscreens and, with `wheels`,
+    real wheels.
+    Returns dict(bricks=[(h, w, x, y, z, t, shape, color_key)], stable, n_dropped, voxels, wheels), see brickwish.layout, or raises
+    ValueError. With `plates=False`: only rectangular bricks, (h, w, x, y, z, color_key) with z in bricks."""
     pts, cols = sample_arrays(*mesh, seed=seed) if isinstance(mesh, tuple) else sample_mesh(mesh, seed=seed)
     if image is not None and not isinstance(image, Image.Image):
         image = Image.open(image)
@@ -489,16 +521,11 @@ def mesh_to_bricks(mesh, size: int = 18, tries: int = 4, max_drop: float = 0.05,
     for _ in range(0 if azimuth is None else int(np.floor(np.degrees(azimuth) / 90)) % 4 + 1):
         pts = pts @ np.array([[0, -1, 0], [1, 0, 0], [0, 0, 1]])  # 90 degrees clockwise, seen from above
     pts = pts / np.array([1, 1, BRICK_HEIGHT])
-    occ, color = voxelize(pts, cols, size, prompt, picture, description)
-    n_vox = int(occ.sum())
-    if n_vox < 8:
+    occ, color = voxelize(pts, cols, size, prompt, picture, description, layers=3 if plates else 1)
+    if int(occ.sum()) < 8:
         raise ValueError('too few voxels')
-    fitted = fit_wheels(occ, color) if wheels else None
-    if fitted:
-        driving = lay_bricks(*fitted[:2], tries, max_drop, seed, *fitted[2:])
-        if driving and driving['stable']:
-            return driving
-    best = lay_bricks(occ, color, tries, max_drop, seed)
+    best = (lay_parts(occ, color, kind, tries, max_drop, seed, wheels) if plates
+            else lay_bricks(occ, color, tries, max_drop, seed))
     if best is None:
         raise ValueError('mostly disconnected from the ground')
     return best
@@ -507,8 +534,8 @@ def mesh_to_bricks(mesh, size: int = 18, tries: int = 4, max_drop: float = 0.05,
 def color_summary(bricks) -> list[tuple[str, float]]:
     """Palette colours by share of brick volume, largest first."""
     vol = Counter()
-    for h, w, x, y, z, c in bricks:
-        vol[c] += h * w
+    for b in bricks:
+        vol[b[-1]] += b[0] * b[1] * (b[5] if len(b) > 6 else 1)
     tot = sum(vol.values())
     return [(c, v / tot) for c, v in vol.most_common()]
 

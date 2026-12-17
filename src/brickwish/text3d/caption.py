@@ -30,7 +30,7 @@ KINDS = {
     'bird': 'exactly two thick legs, a clear beak, two large black eyes, folded wings, a short tail, no ears',
     'creature': 'the typical body of this animal with only the limbs, fins, wings or shell it has in real life, two large black eyes',
     'person': 'a big head with two large black eyes, arms away from the body, the typical clothes, two thick legs',
-    'building': 'thick walls, the typical roof (for a house a steep gable roof overhanging the walls), a large door and large windows of one dark color such as blue or dark brown, never of the same color as the walls',
+    'building': 'thick walls, the typical roof (for a house a steep gable roof overhanging the walls), a large dark brown door, large light blue windows, walls of another color than these',
     'vehicle': 'big wheels standing out from the body, always black even if the vehicle has one color, a distinct cabin, light blue windows',
     'aircraft': 'a thick body, two wide wings, a tail with fins, light blue windows',
     'helicopter': 'a thick round cabin with light blue windows, a large thick rotor on top, a thick tail boom, two landing skids',

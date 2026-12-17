@@ -170,7 +170,7 @@ footer a{color:#fff}
 <section class="band" id="lepesek">
   <div class="wrap">
     <div class="sec-head">
-      <h2>Húsz lépés az eredeti kutatási kódtól</h2>
+      <h2>Huszonhárom lépés az eredeti kutatási kódtól</h2>
       <p>Az eredeti BrickGPT Linuxra, fizetős Gurobi-optimalizálóra és angol szövegre készült, egy modell akár egy percig is épült. Az alábbi lépések egymásra épülnek, ebben a sorrendben készültek.</p>
     </div>
     <ol class="steps" id="steps"></ol>
@@ -311,6 +311,9 @@ const steps = [
   ['Bemutató oldal a GitHubon', 'Egy kívánság végigjárja az egész utat: rajz, térbeli forma, kockák, kiterített elemek, építés, terheléspróba. Tizenegy kérés nyolc nyelven, szerkesztés nélkül.', '11 / 11 elsőre stabil', true],
   ['Angolul is', 'A felület és a nyomtatható útmutató magyar vagy angol. A böngésző nyelvét követi, és építés közben is átváltható.', 'EN / HU', false],
   ['Valódi kerekek', 'A járművek szabványos, forgó kereket kapnak egy 2×2-es kocka csapjára, Technic nélkül. A modellnek az asztalon és a kerekein állva is stabilnak kell lennie. A bemutató oldal autója is ilyen, ott egy kattintással le is húzható róla a kerék.', '12 járműből 10', true],
+  ['Csak létező elemek', 'Minden elem hivatalos LEGO-darab, olyan színben, amelyben gyártották. Lapok is vannak köztük, így a forma háromszor finomabb magasságban. Az elemlista egy gombnyomással BrickLink-kívánságlista.', '6412 → 5073 elem 23 formán', true],
+  ['Igazi tető, igazi ablak', 'A program megkeresi a lejtő síkokat, és az egész tetőt ferde elemek soraiból rakja ki, nem kockánként cserélget. Az ablak keretet és üveget kap, az autóé átlátszó elem, ha a rajzon felismerhető.', '33°, 45°, 65°', true],
+  ['Gyorsabb betöltés', 'A modellfájlok beolvasása háromszor gyorsabb. A képek bájtra, a kockák darabra ugyanazok maradtak.', '121 → 99 s', false],
 ];
 const stages = [['13–26 s', 'fordítás és leírás: Qwen3.5-9B, 4 bit'], ['23–27 s', 'kép: MOSS-Image'], ['24–46 s', 'térbeli modell: TRELLIS.2'], ['4–7 s', 'stabil, színes kockák: saját kód']];
 const fixes = [
@@ -330,6 +333,8 @@ const fixes = [
   ['Levágott oldalak a nyomtatott útmutatóban', 'képernyőn az oldal megnyúlt, papíron viszont lemaradt az alsó két lépés képe és az oldalszám. A képek most a maradék helyhez igazodnak, így minden oldal elfér egy A4-es lapon.'],
   ['Kicsavarodó kerekek', 'a nehéz tűzoltóautó alatt a kerék kifelé feszítette a csapos kockát, és a kötés a határára ért. Most minden tengely fölött egy keresztbe tett, hosszú kocka fogja le.'],
   ['Álló bemutató oldal a régebbi Firefoxban', 'az oldal egy sorral korábban kezdte betölteni a programját, mint az útmutatót ahhoz, hol van a 3D motor. Chrome-ban és Firefox 162-ben ez nem számít, a régebbi Firefox viszont álló képet mutatott. A két sor helyet cserélt.'],
+  ['Összevissza ferde elemek', 'a program a kész modellen egyesével cserélt kockákat ferdére, ahol épp befért. Most előbb felismeri a tetőt, és egyben építi meg; máshová nem kerül ferde elem.'],
+  ['Megvehetetlen lila', 'a palettában egy rég megszűnt lila szerepelt. A ma is gyártott sötétlila váltotta le.'],
 ];
 document.getElementById('steps').innerHTML = steps.map(([t, p, k, hot]) =>
   `<li class="${hot ? 'hot' : ''}"><h3>${esc(t)}</h3><span class="k">${esc(k)}</span><p>${esc(p)}</p></li>`).join('');

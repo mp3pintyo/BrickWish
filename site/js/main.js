@@ -1,6 +1,7 @@
 import { STRINGS, LANGUAGES } from './strings.js';
 import { TABLES, DEFAULT_TABLE } from './theme.js';
 import { partsOf, keyBricks } from './layout.js';
+import { partIcon, wheelIcon } from './icons.js';
 
 const $ = (s, el = document) => el.querySelector(s), $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
@@ -44,26 +45,23 @@ for (const a of $$('[data-lang]')) a.addEventListener('click', e => {
   translate(); measure();
 });
 
-// ---------------------------------------------------------------------- parts, drawn from above as in a building guide
+// ---------------------------------------------------------------------- parts
 const tyreSize = tyre => tyre.split('x').map(x => num(+x, 1)).join('×');
-function partIcon(p) {
-  if (p.tyre) {
-    const s = p.long * 10 + 2, ring = (r, fill) => `<circle cx="${s / 2}" cy="${s / 2}" r="${r}" fill="${fill}" stroke="#12222f" stroke-width="1.3"/>`;
-    return `<svg viewBox="0 0 ${s} ${s}" width="${s * 0.9}" aria-hidden="true">${ring(p.long * 5, '#23262a')}${ring(11.2, '#c9ced2')}${ring(3, '#8c9cab')}</svg>`;
-  }
-  const u = 10, pin = p.pin ? 14 : 0, W = p.long * u + 2, H = p.short * u + 2, hex = index.palette[p.color][0];
-  let studs = '';
-  for (let i = 0; i < p.long; i++) for (let j = 0; j < p.short; j++) studs += `<circle cx="${1 + u * (i + 0.5)}" cy="${1 + u * (j + 0.5)}" r="3"/>`;
-  const dark = parseInt(hex.slice(1, 3), 16) * 0.3 + parseInt(hex.slice(3, 5), 16) * 0.59 + parseInt(hex.slice(5), 16) * 0.11 < 70;
-  return `<svg viewBox="0 0 ${W + pin} ${H}" width="${(W + pin) * 0.9}" aria-hidden="true">${pin ? `<rect x="${W - 1}" y="${H / 2 - 3}" width="${pin}" height="6" rx="1.5" fill="${hex}" stroke="#12222f" stroke-width="1.3"/>` : ''}<rect x="1" y="1" width="${W - 2}" height="${H - 2}" rx="1.5" fill="${hex}" stroke="#12222f" stroke-width="1.3"/><g fill="#fff" fill-opacity="${dark ? 0.22 : 0.35}" stroke="#12222f" stroke-width=".9" stroke-opacity=".75">${studs}</g></svg>`;
-}
 const colorName = c => index.palette[c][lang === 'hu' ? 2 : 1];
-const partName = p => p.tyre ? t('wheel', { tyre: tyreSize(p.tyre) }) : `<span class="sr">${colorName(p.color)}</span> ${p.short}×${p.long}${p.pin ? ' ' + t('pin') : ''}`;
-const partHtml = p => `<li>${partIcon(p)}<span><b>${p.n}×</b> ${partName(p)}</span></li>`;
+function partName(p) {
+  if (p.tyre) return t('wheel', { tyre: tyreSize(p.tyre) });
+  const size = p.kind === 'window' ? `1×${p.c}×${p.t / 3}` : `${Math.min(p.a, p.c)}×${Math.max(p.a, p.c)}`, kind = p.kind || (p.t === 1 ? 'plate' : '');
+  return `<span class="sr">${colorName(p.color)}</span> ${kind ? t(kind, { size }) : size}`;
+}
+function partHtml(p) {
+  const icon = p.tyre ? wheelIcon(p) : partIcon(p, index.palette[p.color][0], index.palette.find(q => q[0].length > 7)[0]);
+  return `<li>${icon}<span><b>${p.n}×</b> ${partName(p)}</span></li>`;
+}
 
 function showParts() {
   const room = innerWidth < 800 ? 6 : 14;
-  const shown = parts.length > room ? parts.slice(0, room - 1) : parts;
+  const most = [...parts].sort((a, b) => b.n - a.n).slice(0, room - 1);   // those needed most often, in the order of the table
+  const shown = parts.length > room ? parts.filter(p => most.includes(p)) : parts;
   $('#parts').innerHTML = shown.map(partHtml).join('') + (shown.length < parts.length ? `<li class="more">${t('more', { n: parts.length - shown.length })}</li>` : '');
 }
 

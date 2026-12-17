@@ -3,9 +3,9 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { BRICK_H, PIN_Y, readModel, layOut, loose, restingPlane } from './layout.js';
+import { BRICK_H, PLATE_H, PIN_Y, FRAME, profile, cornerFaces, studCells, eachCell, readModel, layOut, loose, restingPlane } from './layout.js';
 
-const GAP = 0.035, GRID = 22;
+const GAP = 0.035, GRID = 22, TALL = 62;   // cells of the shading: studs, and plates
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const mix = (a, b, t) => a + (b - a) * t;
 const smooth = t => t * t * (3 - 2 * t);
@@ -25,32 +25,57 @@ const SHOTS = [
 ];
 
 const ni = g => (g.index ? g.toNonIndexed() : g);
-const PIN_YAW = { '+x': 0, '-x': Math.PI, '+y': Math.PI / 2, '-y': -Math.PI / 2 };
 
-function brickGeometry(long, short, pin) {
-  const body = ni(new RoundedBoxGeometry(long - GAP, BRICK_H - GAP, short - GAP, 2, 0.06));
-  const studs = [];
-  for (let i = 0; i < long; i++) for (let j = 0; j < short; j++) {
-    // a stud: chamfered top, no bottom
-    const s = ni(new THREE.LatheGeometry([[0.3, 0], [0.3, 0.16], [0.27, 0.2], [0, 0.2]].map(p => new THREE.Vector2(...p)), 20));
-    s.translate(i + 0.5 - long / 2, BRICK_H / 2 - GAP / 2, j + 0.5 - short / 2);
-    studs.push(s);
+// Flat faces, each a convex list of corners, counterclockwise from outside. `half3` says how far a point is from the edge of its
+// face, (-1, distance, 0), for the seams; on a box it is half its size instead, and 99 where there are no seams.
+function solid(faces, seams = true) {
+  const pos = [], normal = [], half = [], sub = (p, q) => p.map((v, i) => v - q[i]);
+  const cross = (p, q) => [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
+  for (const f of faces) {
+    const n = cross(sub(f[1], f[0]), sub(f[2], f[0])), size = Math.hypot(...n), mid = [0, 1, 2].map(i => f.reduce((s, p) => s + p[i], 0) / f.length);
+    f.forEach((p, i) => {
+      const q = f[(i + 1) % f.length], edge = sub(q, p), away = Math.hypot(...cross(edge, sub(mid, p))) / Math.hypot(...edge);
+      pos.push(...mid, ...p, ...q);
+      for (let k = 0; k < 3; k++) { normal.push(...n.map(v => v / size)); half.push(...(seams ? [-1, k ? 0 : away, 0] : [99, 99, 99])); }
+    });
   }
-  if (pin) {                                       // the axle stub that carries a wheel
-    const s = ni(new THREE.CylinderGeometry(0.3, 0.3, 1.5, 20).rotateZ(Math.PI / 2));
-    s.translate(1.75 - GAP / 2, PIN_Y - BRICK_H / 2, 0).rotateY(PIN_YAW[pin]);
-    studs.push(s);
-  }
-  const half = (g, v) => {
-    const n = g.attributes.position.count, a = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) a.set(v, i * 3);
-    g.setAttribute('half3', new THREE.BufferAttribute(a, 3));
-    return g;
-  };
-  half(body, [(long - GAP) / 2, (BRICK_H - GAP) / 2, (short - GAP) / 2]);
-  studs.forEach(s => half(s, [99, 99, 99]));
-  return mergeGeometries([body, ...studs]);
+  const g = new THREE.BufferGeometry();
+  for (const [name, list] of Object.entries({ position: pos, normal, half3: half })) g.setAttribute(name, new THREE.Float32BufferAttribute(list, 3));
+  return g;
 }
+// a side view pulled out to the width k, its middle at z
+const prism = (side, k, z = 0) => [side.map(([x, y]) => [x, y, z + k / 2]), side.map(([x, y]) => [x, y, z - k / 2]).reverse(),
+  ...side.map((p, i) => { const q = side[(i + 1) % side.length]; return [[...p, z + k / 2], [...p, z - k / 2], [...q, z - k / 2], [...q, z + k / 2]]; })];
+const slab = (d, y0, y1, k, z = 0) => prism([[-d / 2, y0], [d / 2, y0], [d / 2, y1], [-d / 2, y1]], k, z);
+
+const plain = (g, v = [99, 99, 99]) => {
+  const n = g.attributes.position.count, a = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) a.set(v, i * 3);
+  g.setAttribute('half3', new THREE.BufferAttribute(a, 3));
+  g.deleteAttribute('uv');
+  return g;
+};
+
+/** A part around its middle, see layout.js for its measures. */
+function brickGeometry({ kind, a, c, t }) {
+  const H = t * PLATE_H - GAP, top = H / 2, size = [a - GAP, H, c - GAP], all = [];
+  if (kind === 'round') all.push(plain(ni(new THREE.CylinderGeometry(0.47, 0.47, H, 28))));
+  else if (kind === 'corner') all.push(solid(cornerFaces(H, GAP / 2)).rotateY(Math.PI / 2));
+  else if (kind === 'window') {
+    const side = size[2] / 2 - FRAME / 2;
+    all.push(solid([...slab(size[0], top - FRAME, top, size[2]), ...slab(size[0], -top, FRAME - top, size[2]),
+      ...slab(size[0], FRAME - top, top - FRAME, FRAME, side), ...slab(size[0], FRAME - top, top - FRAME, FRAME, -side)], false));
+  } else if (kind && kind !== 'pin') all.push(solid(prism(profile(kind, a, H, GAP / 2), size[2])));
+  else all.push(plain(ni(new RoundedBoxGeometry(...size, 2, 0.06)), size.map(v => v / 2)));
+  for (const [x, z] of studCells(kind, a, c)) {   // chamfered top, no bottom
+    const s = ni(new THREE.LatheGeometry([[0.3, 0], [0.3, 0.16], [0.27, 0.2], [0, 0.2]].map(p => new THREE.Vector2(...p)), 20));
+    all.push(plain(s.translate(x, top, z)));
+  }
+  if (kind === 'pin')                              // the axle stub that carries a wheel
+    all.push(plain(ni(new THREE.CylinderGeometry(0.3, 0.3, 1.5, 20).rotateZ(Math.PI / 2)).translate(1.75 - GAP / 2, PIN_Y - t * PLATE_H / 2, 0)));
+  return mergeGeometries(all);
+}
+const paneGeometry = ({ c, t }) => solid(slab(0.12, FRAME - (t * PLATE_H - GAP) / 2, (t * PLATE_H - GAP) / 2 - FRAME, c - GAP - 2 * FRAME), false);
 
 // A wheel of radius r, its axis along Y and its outer side up; group 0 is the tyre, group 1 the rim.
 function wheelGeometry(r) {
@@ -68,15 +93,16 @@ varying vec3 vLocal, vHalf, vGrid, vGridN; varying vec3 vExtra;`;
 const VERT_BODY = /* glsl */`
 #include <begin_vertex>
 vLocal = position; vHalf = half3;
-{ bool turned = home.w < 0.0;
-  vec3 q = turned ? vec3(position.z, position.y, -position.x) : position;
-  vec3 m = turned ? vec3(normal.z, normal.y, -normal.x) : normal;
-  vGrid = home.xyz + q; vGridN = m; vExtra = vec3(abs(home.w) - 1.0, extra); }`;
+{ float turns = floor(home.w / 2.0);                  // quarter turns * 2 + 1 if the brick stands in its place
+  vec4 c = turns < 0.5 ? vec4(1, 0, 0, 1) : turns < 1.5 ? vec4(0, 1, -1, 0) : turns < 2.5 ? vec4(-1, 0, 0, -1) : vec4(0, -1, 1, 0);
+  vGrid = home.xyz + vec3(c.x * position.x + c.y * position.z, position.y, c.z * position.x + c.w * position.z);
+  vGridN = vec3(c.x * normal.x + c.y * normal.z, normal.y, c.z * normal.x + c.w * normal.z);
+  vExtra = vec3(home.w - 2.0 * turns, extra); }`;
 const FRAG_HEAD = /* glsl */`
 precision highp sampler3D;
 uniform sampler3D uFilled; uniform vec3 uOffset; uniform float uLoad;
 varying vec3 vLocal, vHalf, vGrid, vGridN; varying vec3 vExtra;
-float filled(vec3 p) { return texture(uFilled, vec3(p.x + uOffset.x, p.y / ${BRICK_H} + 1.0, p.z + uOffset.z) / ${GRID}.0).r; }
+float filled(vec3 p) { return texture(uFilled, vec3(p.x + uOffset.x, p.y / ${PLATE_H} + 1.0, p.z + uOffset.z) / vec3(${GRID}.0, ${TALL}.0, ${GRID}.0)).r; }
 vec3 loadColor(float t) { t = sqrt(t); return t < 0.45 ? mix(vec3(0.87, 0.9, 0.92), vec3(0.08, 0.35, 0.63), t / 0.45) : mix(vec3(0.08, 0.35, 0.63), vec3(0.003, 0.028, 0.13), (t - 0.45) / 0.55); }`;
 const FRAG_COLOR = /* glsl */`
 #include <color_fragment>
@@ -84,7 +110,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, loadColor(vExtra.y), uLoad);
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), vExtra.z);
 float ao = 1.0;
 { vec3 d = vHalf - abs(vLocal);                       // distance to the edges of the face: a thin seam between bricks
-  float edge = max(min(d.x, d.y), min(max(d.x, d.y), d.z));
+  float edge = vHalf.x < 0.0 ? vHalf.y : max(min(d.x, d.y), min(max(d.x, d.y), d.z));
   float px = fwidth(vLocal.x) + fwidth(vLocal.y) + fwidth(vLocal.z);
   ao *= mix(0.62, 1.0, smoothstep(0.0, max(0.07, px * 0.7), edge));
   vec3 n = normalize(vGridN);                         // corners of the assembled model are darker
@@ -119,7 +145,8 @@ export class Stage {
 
     this.uniforms = { uFilled: { value: this.filledTexture() }, uOffset: { value: new THREE.Vector3() }, uLoad: { value: 0 } };
     this.material = new THREE.MeshStandardMaterial({ roughness: 0.26 });
-    this.material.onBeforeCompile = s => {
+    this.glass = new THREE.MeshStandardMaterial({ roughness: 0.08, transparent: true, opacity: 0.62, depthWrite: false });
+    this.material.onBeforeCompile = this.glass.onBeforeCompile = s => {
       Object.assign(s.uniforms, this.uniforms);
       s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${VERT_HEAD}`).replace('#include <begin_vertex>', VERT_BODY);
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${FRAG_HEAD}`).replace('#include <color_fragment>', FRAG_COLOR);
@@ -156,7 +183,7 @@ export class Stage {
   }
 
   filledTexture() {
-    const t = new THREE.Data3DTexture(new Uint8Array(GRID ** 3), GRID, GRID, GRID);
+    const t = new THREE.Data3DTexture(new Uint8Array(GRID * TALL * GRID), GRID, TALL, GRID);
     t.format = THREE.RedFormat;
     t.minFilter = t.magFilter = THREE.LinearFilter;
     t.unpackAlignment = 1;
@@ -168,37 +195,42 @@ export class Stage {
     for (const m of this.group.children) { m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); }
     this.group.clear();
     this.rebuild(); this.hover = -1;
-    const model = this.model = readModel(data);
+    const model = this.model = readModel(data, palette.findIndex(p => p[0].length > 7));
     this.maxLoad = Math.max(1, ...model.bricks.map(b => b.load));
     this.uniforms.uOffset.value.set(model.cx + 1, 0, 0);
     // texture axes: x, layer, and z running against the brick grid's y
     this.uniforms.uOffset.value.z = GRID / 2 + (model.cy % 1 ? 0.5 : 0);   // texel centres
     const types = new Map();
     for (const b of model.bricks) {
-      const k = `${b.long}x${b.short}x${b.pin || ''}`;
+      const k = `${b.kind}|${b.a}x${b.c}x${b.t}|${b.glass}`;
       if (!types.has(k)) types.set(k, []);
       types.get(k).push(b);
     }
     this.instances = [];
     const c = new THREE.Color();
-    this.colors = palette.map(p => new THREE.Color(p[0]));
+    this.colors = palette.map(p => new THREE.Color(p[0].slice(0, 7)));
     for (const [k, list] of types) {
-      if (!this.geometries.has(k)) this.geometries.set(k, brickGeometry(list[0].long, list[0].short, list[0].pin));
-      const g = this.geometries.get(k).clone();
+      if (!this.geometries.has(k)) this.geometries.set(k, [brickGeometry(list[0]), ...(list[0].kind === 'window' ? [paneGeometry(list[0])] : [])]);
       const home = new THREE.InstancedBufferAttribute(new Float32Array(list.length * 4), 4);
       const extra = new THREE.InstancedBufferAttribute(new Float32Array(list.length * 2), 2);
-      g.setAttribute('home', home); g.setAttribute('extra', extra);
-      const mesh = new THREE.InstancedMesh(g, this.material, list.length);
-      mesh.castShadow = mesh.receiveShadow = true;
-      mesh.frustumCulled = false;
+      const [mesh, pane] = this.geometries.get(k).map((geometry, part) => {
+        const g = geometry.clone(), glass = list[0].glass || part === 1;
+        g.setAttribute('home', home); g.setAttribute('extra', extra);
+        const m = new THREE.InstancedMesh(g, glass ? this.glass : this.material, list.length);
+        m.castShadow = !glass; m.receiveShadow = true;
+        m.frustumCulled = false;
+        m.userData.list = list;
+        list.forEach((b, n) => m.setColorAt(n, c.copy(this.colors[part ? palette.findIndex(p => p[0].length > 7) : b.color])));
+        this.group.add(m);
+        return m;
+      });
+      if (pane) pane.instanceMatrix = mesh.instanceMatrix;   // it moves with its frame
       list.forEach((b, n) => {
-        mesh.setColorAt(n, c.copy(this.colors[b.color]));
-        home.setXYZW(n, ...b.home, b.turned ? -1 : 1);
+        b.quarter = Math.round(b.yaw / (Math.PI / 2) + 4) % 4;
+        home.setXYZW(n, ...b.home, b.quarter * 2);
         extra.setXY(n, b.load / this.maxLoad, 0);
         this.instances[b.i] = { mesh, n };
       });
-      mesh.userData.list = list;
-      this.group.add(mesh);
     }
     if (model.wheels.length) {
       const mesh = this.wheels = new THREE.InstancedMesh(wheelGeometry(model.wheels[0].r), this.wheelMaterials, model.wheels.length);
@@ -292,30 +324,27 @@ export class Stage {
     if (key === this.filledKey) return;
     this.filledKey = key;
     const t = this.uniforms.uFilled.value, d = t.image.data.fill(0), { cy, bricks } = this.model;
-    for (let i = 0; i < GRID; i++) for (let j = 0; j < GRID; j++) d[(j * GRID + 0) * GRID + i] = 110;  // the table
-    for (const b of bricks) {
-      if (!present(b)) continue;
-      for (let i = b.x; i < b.x + b.h; i++) for (let j = b.y; j < b.y + b.w; j++) {
-        const k = Math.floor(cy - j - 0.5 + GRID / 2);
-        if (k >= 0 && k < GRID) d[(k * GRID + b.z + 1) * GRID + i + 1] = 255;
-      }
-    }
+    for (let i = 0; i < GRID; i++) for (let j = 0; j < GRID; j++) d[j * TALL * GRID + i] = 110;  // the table
+    for (const b of bricks) if (present(b)) eachCell(b, (x, y, stud, tube, full) => {
+      const k = Math.floor(cy - y - 0.5 + GRID / 2);
+      if (k >= 0 && k < GRID) for (let z = 0; z < Math.round(b.t * full); z++) d[(k * TALL + b.z + z + 1) * GRID + x + 1] = b.kind === 'window' ? 150 : 255;
+    });
     t.needsUpdate = true;
   }
 
   updateBricks() {
     const { u, build, intro, leave } = this.state, { bricks, layers, steps, wheels, ride } = this.model, N = bricks.length;
-    const low = -ride / BRICK_H;                    // the ground, in layers
-    const sweep = u <= 1 ? mix(layers + 1.5, low, clamp((u - 0.12) / 0.76)) : mix(low, layers + 1.5, clamp((u - 1.12) / 0.76));
+    const low = -ride / PLATE_H;                    // the ground, in plates
+    const sweep = u <= 1 ? mix(layers + 4.5, low, clamp((u - 0.12) / 0.76)) : mix(low, layers + 4.5, clamp((u - 1.12) / 0.76));
     const spread = u > 2 && u < 4 ? clamp(u - 2) : 0, pos = build * (steps + 1.5);
-    this.cut.value = sweep * BRICK_H;
-    this.shape.visible = u > 0.02 && u < 1.98 && sweep < layers + 1 && intro >= 1 && leave === 0;
+    this.cut.value = sweep * PLATE_H;
+    this.shape.visible = u > 0.02 && u < 1.98 && sweep < layers + 3 && intro >= 1 && leave === 0;
     // wheels come off first and go on last; the body stands on the table without them
     const wheelAway = k => u > 2 && u <= 3 ? clamp(spread / 0.4) : u > 3 && u < 5 ? (u >= 4 || build > 0 ? 1 - clamp((pos - (steps - 1) - k * 0.09) / 1.1) : 1) : 0;
     const lift = this.tilt ? 0 : ride * smooth(clamp((0.7 - wheelAway(0)) / 0.4));
     this.shape.position.y = lift;
     this.setPose(lift);
-    this.clip.value = u < 2 ? sweep * BRICK_H + lift : 1e9;
+    this.clip.value = u < 2 ? sweep * PLATE_H + lift : 1e9;
     const yawT = this.table.yaw, key = u >= 3 && u < 5 ? `b${Math.floor(pos)}` : u > 2 && u < 3 ? `s${Math.round(spread * 12)}` : u < 2 ? `l${Math.ceil(sweep)}` : `all${this.gone.size}`;
     this.fill(u >= 3 && u < 5 ? b => b.step < pos - 0.6 : u > 2 && u < 3 ? b => spread < 0.06 + 0.5 * (N - b.i) / N : u < 2 ? b => b.z < sweep : b => !this.gone.has(b.i), key);
 
@@ -326,7 +355,7 @@ export class Stage {
         this.m4.compose(body.p, body.q, this.s);
         settled = 0;
       } else {
-        let [x, y, z] = b.home, yaw = b.turned ? Math.PI / 2 : 0, size = 1;
+        let [x, y, z] = b.home, yaw = b.yaw, size = 1;
         y += lift;
         // 0 = in the model, 1 = on the table
         let away = 0, building = false;
@@ -341,13 +370,13 @@ export class Stage {
         if (away > 0) {
           const k = this.table.at[b.i], t = 1 - away;               // t: table -> model
           const go = smooth(clamp(t / 0.8)), land = clamp((t - 0.8) / 0.2);
-          const over = b.fromBelow && building ? -1.1 : 2.4, hover = mix(BRICK_H / 2, y + over, go) + Math.sin(Math.PI * go) * (5 + b.z * 0.25);
+          const over = b.fromBelow && building ? -1.1 : 2.4, hover = mix(b.half, y + over, go) + Math.sin(Math.PI * go) * (5 + b.z * 0.08);
           x = mix(k[0], x, go); z = mix(k[1], z, go);
           y = t < 0.8 ? hover : mix(y + over, y, land * land);
-          yaw = mix(yawT - (b.pin ? PIN_YAW[b.pin] : 0), b.turned ? Math.PI / 2 : 0, go);
+          yaw += Math.atan2(Math.sin(yawT + b.lie - yaw), Math.cos(yawT + b.lie - yaw)) * (1 - go);   // the shorter way round
           settled = t > 0.97 ? 1 : 0;
         } else if (u < 2) {
-          const p = clamp(sweep - b.z);
+          const p = clamp((sweep - b.z) / 3);
           if (p === 0) size = 0; else { y += (1 - p) ** 2 * 1.6; size = mix(0.72, 1, out(p)); }
         }
         if (intro < 1) {
@@ -362,7 +391,7 @@ export class Stage {
         if (this.tilt) this.m4.premultiply(this.pose);
       }
       mesh.setMatrixAt(n, this.m4);
-      home.array[n * 4 + 3] = (b.turned ? -1 : 1) * (1 + settled);
+      home.array[n * 4 + 3] = b.quarter * 2 + settled;
       mesh.geometry.attributes.extra.array[n * 2 + 1] = pale;
     }
     if (this.wheels) this.updateWheels(wheelAway, lift, u < 2 && sweep <= low + 0.01);
@@ -443,7 +472,7 @@ export class Stage {
     const r = k => { const s = Math.sin((i + 1) * 127.1 + k * 311.7) * 43758.5453; return (s - Math.floor(s)) * 2 - 1; };
     this.fallen.set(i, {
       b, p: new THREE.Vector3(...b.home).applyMatrix4(this.pose), v: new THREE.Vector3(kick.x + r(1) * 2.4 * spin, kick.y, kick.z + r(2) * 2.4 * spin),
-      q: b.out ? new THREE.Quaternion().setFromUnitVectors(UP, new THREE.Vector3(...b.out)) : new THREE.Quaternion().setFromAxisAngle(UP, b.turned ? Math.PI / 2 : 0), w: new THREE.Vector3(r(3), r(4), r(5)).multiplyScalar(3.4 * spin),
+      q: b.out ? new THREE.Quaternion().setFromUnitVectors(UP, new THREE.Vector3(...b.out)) : new THREE.Quaternion().setFromAxisAngle(UP, b.yaw), w: new THREE.Vector3(r(3), r(4), r(5)).multiplyScalar(3.4 * spin),
       rest: false,
     });
   }
@@ -480,7 +509,7 @@ export class Stage {
     const G = 90, at = v => clamp(Math.floor(v + G / 2), 0, G - 1), flat = new THREE.Quaternion(), dq = new THREE.Quaternion();
     if (!this.ground) {
       this.ground = new Float32Array(G * G);
-      for (const b of this.model.bricks) if (!this.gone.has(b.i)) this.raise(b.home[0], b.home[2], b.h, b.w, b.home[1] + BRICK_H / 2 + this.model.ride);
+      for (const b of this.model.bricks) if (!this.gone.has(b.i)) this.raise(b.home[0], b.home[2], b.h, b.w, b.home[1] + b.half + this.model.ride);
       for (const o of this.fallen.values()) if (o.down) this.raise(o.p.x, o.p.z, o.b.short, o.b.short, o.y + o.b.half);
     }
     const height = (x, z) => this.ground[at(z) * G + at(x)];
@@ -510,7 +539,7 @@ export class Stage {
           } else {
             o.down = true; o.y = top + o.b.half; o.p.y = o.y; o.t = 0;
             const f = this.v.set(1, 0, 0).applyQuaternion(o.q), yaw = Math.atan2(-f.z, f.x), side = Math.abs(Math.cos(yaw)) > 0.7;
-            this.raise(o.p.x, o.p.z, side ? o.b.long : o.b.short, side ? o.b.short : o.b.long, top + 2 * o.b.half);
+            this.raise(o.p.x, o.p.z, side ? o.b.a : o.b.c, side ? o.b.c : o.b.a, top + 2 * o.b.half);
           }
         }
       } else {                                                          // one small bounce, then flat

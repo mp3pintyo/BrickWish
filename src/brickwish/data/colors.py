@@ -26,18 +26,39 @@ PALETTE = [
     ('dark_blue', 272, '#0A3463', 'dark blue', 'sötétkék'),
     ('pink', 29, '#E4ADC8', 'pink', 'rózsaszín'),
     ('medium_blue', 73, '#5A93DB', 'light blue', 'világoskék'),
-    ('purple', 22, '#81007B', 'purple', 'lila'),
+    ('purple', 85, '#5F2683', 'purple', 'lila'),  # Dark Purple: LEGO stopped making the older Purple (22) in 2005
     # the browns of wood and fur: without them a horse became orange, because 'brown' is very dark
     ('dark_orange', 484, '#91501C', 'dark orange', 'rozsdabarna'),
     ('medium_nougat', 84, '#AA7D55', 'medium nougat', 'világosbarna'),
+    ('magenta', 26, '#923978', 'magenta', 'bíborlila'),
+]
+# Glass. Never matched with the colours of a picture, only given to windows and lamps. The last two hex digits are the opacity.
+TRANSPARENT = [
+    ('trans_light_blue', 41, '#AEEFEC99', 'transparent light blue', 'átlátszó világoskék'),
+    ('trans_clear', 47, '#E8F0F280', 'transparent', 'átlátszó'),
+    ('trans_yellow', 46, '#F5CD2FB0', 'transparent yellow', 'átlátszó sárga'),
+    ('trans_orange', 57, '#F08F1CB0', 'transparent orange', 'átlátszó narancssárga'),
+    ('trans_red', 36, '#C91A09B0', 'transparent red', 'átlátszó piros'),
 ]
 KEYS = [p[0] for p in PALETTE]
+TRANS_KEYS = [p[0] for p in TRANSPARENT]
 MODEL_KEYS = KEYS[:19]  # the colours the language models have a token for
 BROWNS = {'brown', 'dark_orange', 'medium_nougat'}  # what "brown" means in a request
-LDRAW_CODE = {p[0]: p[1] for p in PALETTE}
-HEX = {p[0]: p[2] for p in PALETTE}
-NAME_EN = {p[0]: p[3] for p in PALETTE}
-NAME_HU = {p[0]: p[4] for p in PALETTE}
+LDRAW_CODE = {p[0]: p[1] for p in PALETTE + TRANSPARENT}
+HEX = {p[0]: p[2] for p in PALETTE + TRANSPARENT}
+NAME_EN = {p[0]: p[3] for p in PALETTE + TRANSPARENT}
+NAME_HU = {p[0]: p[4] for p in PALETTE + TRANSPARENT}
+# number and name of the colour in the BrickLink catalogue (https://v2.bricklink.com/en-us/catalog/color-guide)
+BRICKLINK = {
+    'black': (11, 'Black'), 'blue': (7, 'Blue'), 'green': (6, 'Green'), 'red': (5, 'Red'), 'yellow': (3, 'Yellow'),
+    'white': (1, 'White'), 'tan': (2, 'Tan'), 'orange': (4, 'Orange'), 'brown': (88, 'Reddish Brown'),
+    'light_gray': (86, 'Light Bluish Gray'), 'dark_gray': (85, 'Dark Bluish Gray'), 'lime': (34, 'Lime'),
+    'dark_tan': (69, 'Dark Tan'), 'dark_green': (80, 'Dark Green'), 'dark_red': (59, 'Dark Red'),
+    'dark_blue': (63, 'Dark Blue'), 'pink': (104, 'Bright Pink'), 'medium_blue': (42, 'Medium Blue'),
+    'purple': (89, 'Dark Purple'), 'dark_orange': (68, 'Dark Orange'), 'medium_nougat': (150, 'Medium Nougat'),
+    'magenta': (71, 'Magenta'), 'trans_light_blue': (15, 'Trans-Light Blue'), 'trans_clear': (12, 'Trans-Clear'),
+    'trans_yellow': (19, 'Trans-Yellow'), 'trans_orange': (98, 'Trans-Orange'), 'trans_red': (17, 'Trans-Red'),
+}
 NONE = 'none'
 DEFAULT_LDRAW_CODE = 14  # yellow, for bricks without a colour
 
@@ -51,7 +72,7 @@ def srgb_to_lab(rgb: np.ndarray) -> np.ndarray:
     return np.stack([116 * f[..., 1] - 16, 500 * (f[..., 0] - f[..., 1]), 200 * (f[..., 1] - f[..., 2])], -1)
 
 
-_PAL_RGB = np.array([[int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)] for h in HEX.values()])
+_PAL_RGB = np.array([[int(p[2][i:i + 2], 16) / 255 for i in (1, 3, 5)] for p in PALETTE])
 _PAL_LAB = srgb_to_lab(_PAL_RGB)
 
 
